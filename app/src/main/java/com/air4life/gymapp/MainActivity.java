@@ -38,6 +38,8 @@ public final class MainActivity extends Activity {
     ProgressScreens progress;
     CoachScreens coach;
     NutritionScreens nutrition;
+    BackupScreens backup;
+    GymScreens gym;
     LinearLayout content;
     private LinearLayout root;
     private ScrollView scroll;
@@ -62,12 +64,16 @@ public final class MainActivity extends Activity {
         training = new TrainingScreens(this);
         progress = new ProgressScreens(this);
         nutrition = new NutritionScreens(this);
+        nutrition.restoreNavigation(saved);
         coach = new CoachScreens(this);
+        backup = new BackupScreens(this);
+        gym = new GymScreens(this);
         selectTab(saved == null ? 0 : saved.getInt("tab", 0));
     }
 
     @Override protected void onSaveInstanceState(Bundle out) {
         out.putInt("tab", tab);
+        if (nutrition != null) nutrition.saveNavigation(out);
         super.onSaveInstanceState(out);
     }
 
@@ -85,9 +91,19 @@ public final class MainActivity extends Activity {
     @Override protected void onDestroy() {
         if (coach != null) coach.close();
         if (nutrition != null) nutrition.close();
+        if (backup != null) backup.close();
         if (catalog != null) catalog.close();
         if (training != null) training.flush();
         super.onDestroy();
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (backup != null && (requestCode == BackupScreens.EXPORT || requestCode == BackupScreens.IMPORT)) {
+            backup.onFile(requestCode, resultCode, data);
+        } else if (nutrition != null && requestCode == NutritionScreens.BARCODE) {
+            nutrition.scanResult(resultCode, data);
+        }
     }
 
     void selectTab(int index) {

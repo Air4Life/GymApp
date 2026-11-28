@@ -3,4 +3,6 @@
     <string name="catalog_size">Упражнений: %1$d%2$s</string>
     <string name="uncounted_entries">Без расчёта калорий — %1$d зап.</string>
     <string name="portion_energy">За порцию %1$s</string>
+    <string name="partial_macros">Неполные БЖУ — %1$d зап.</string>
+    <string name="meal_template_item">%1$s · %2$s</string>
 </resources>

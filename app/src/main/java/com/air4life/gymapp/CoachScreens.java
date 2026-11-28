@@ -60,7 +60,9 @@ final class CoachScreens {
     private static final String COMBINED_PROMPT = """
             Ты помогаешь разобраться в дневнике пользователя. Ответь по-русски, обычным текстом.
             Сопоставь по датам тренировки, записанное питание и записи о приёме добавок и препаратов.
-            Покажи до трёх наблюдений с датами и числами. Отметь пропуски. Не принимай отсутствие записей
+            Верни findings с максимум тремя наблюдениями. Для каждого дай text с числами и dates —
+            список дат в формате YYYY-MM-DD из записей, которыми подтверждается наблюдение.
+            В coverage опиши пропуски. Не принимай отсутствие записей
             за отсутствие еды, тренировок или приёмов. Отделяй совпадения по времени от причинных выводов.
             При обсуждении добавок и препаратов описывай только наблюдения по журналу.
             Не назначай препараты и не предлагай начать, отменить или изменить дозировку и схему приёма.
@@ -85,6 +87,7 @@ final class CoachScreens {
         String preferences = "";
         int days = 3;
         int minutes = 60;
+        boolean useGym;
     }
 
     CoachScreens(MainActivity app) {
@@ -165,6 +168,10 @@ final class CoachScreens {
         EditText notes = ui.edit(form.preferences, "Например, удобно тренироваться в пн, ср и пт", MainActivity.NOTES, 1000);
         ui.block(screen, notes, 3);
         ui.watch(notes, value -> form.preferences = value);
+        if (!store.machines().isEmpty()) {
+            check(screen, "Использовать мой зал", form.useGym, enabled -> form.useGym = enabled);
+            ui.block(screen, ui.note("В запрос уйдут названия тренажёров зала и привязанные упражнения."), 5);
+        }
         if (app.catalog.all().stream().anyMatch(ExerciseCatalog.Exercise::personal)) {
             ui.block(screen, ui.note("При создании плана в ChatGPT уйдут названия твоих упражнений и тренажёров."), 8);
         }
@@ -192,6 +199,16 @@ final class CoachScreens {
                 + "\nТренировок в неделю: " + form.days + "\nМинут на тренировку: " + form.minutes
                 + "\nДоступное оборудование: " + form.equipment.trim()
                 + "\nПредпочтения: " + form.preferences.trim() + "\nКаталог упражнений:\n" + exerciseContext();
+        if (form.useGym) {
+            StringBuilder gym = new StringBuilder();
+            for (MachineProfile machine : store.machines()) {
+                gym.append(machine.name());
+                List<String> exercises = store.linkedExercises(machine.id());
+                if (!exercises.isEmpty()) gym.append(" · ").append(String.join(", ", exercises));
+                gym.append('\n');
+            }
+            context += "\nМой зал. Для тренажёров отдавай предпочтение привязанным упражнениям из каталога.\n" + gym;
+        }
         if (prior != null) context += "\nТекущий черновик: " + prior + "\nЧто изменить: " + revision;
         String input = context;
         run("Составляем план…", () -> {
@@ -299,7 +316,11 @@ final class CoachScreens {
         boolean notes;
     }
 
-    private record AnalysisSection(String name, List<String> entries) {}
+    private record DatedEntry(LocalDate date, String text) {
+        String label() { return date + "\n" + text; }
+    }
+
+    private record AnalysisSection(String name, List<DatedEntry> entries) {}
 
     void combined(Runnable back) { combinedPreview(new CombinedOptions(), back); }
 
@@ -335,12 +356,21 @@ final class CoachScreens {
         preview.addView(ui.heading("Будет отправлено в OpenAI"));
         List<AnalysisSection> sections = combinedSections(first, options);
         List<String> sectionsText = new ArrayList<>();
-        boolean hasRecords = false;
+        JSONObject sources = new JSONObject();
         for (AnalysisSection section : sections) {
             ui.block(preview, ui.text(section.name(), 16, Ui.TEXT, true), 9);
-            List<String> entries = section.entries().isEmpty()
-                    ? List.of("За период нет записей.") : section.entries();
-            if (!section.entries().isEmpty()) hasRecords = true;
+            List<String> entries = new ArrayList<>();
+            for (DatedEntry entry : section.entries()) {
+                String label = entry.label();
+                entries.add(label);
+                JSONArray existing = sources.optJSONArray(entry.date().toString());
+                if (existing == null) {
+                    existing = new JSONArray();
+                    set(sources, entry.date().toString(), existing);
+                }
+                existing.put(section.name() + "\n" + entry.text());
+            }
+            if (entries.isEmpty()) entries.add("За период нет записей.");
             for (String entry : entries) ui.block(preview, ui.note(entry), 5);
             sectionsText.add(section.name() + "\n" + String.join("\n\n", entries));
         }
@@ -348,16 +378,60 @@ final class CoachScreens {
         ui.block(screen, preview, 12);
 
         JSONObject last = store.analysis("combined");
-        if (last != null) {
-            LinearLayout result = ui.card();
-            result.addView(ui.heading("Последний общий анализ"));
-            ui.block(result, ui.note(last.optString("period")), 4);
-            ui.block(result, ui.text(last.optString("result"), 16, Ui.TEXT, false), 8);
-            ui.block(screen, result, 12);
-        }
+        if (last != null) showCombinedReport(screen, last);
+        if (sources.length() > 0) app.footer("Отправить на анализ", () ->
+                submitCombined(range, sectionsText, sources, redraw));
+    }
 
-        if (hasRecords) app.footer("Отправить на анализ", () ->
-                submitAnalysis("combined", range, sectionsText, COMBINED_PROMPT, redraw));
+    private void showCombinedReport(LinearLayout screen, JSONObject report) {
+        LinearLayout result = ui.card();
+        result.addView(ui.heading("Последний общий анализ"));
+        ui.block(result, ui.note(report.optString("period")), 4);
+        JSONObject sources = report.optJSONObject("sources");
+        for (JSONObject finding : rows(array(report, "findings"))) {
+            ui.block(result, ui.text(finding.optString("text"), 16, Ui.TEXT, false), 11);
+            JSONArray dates = array(finding, "dates");
+            for (int i = 0; sources != null && i < dates.length(); i++) {
+                String date = dates.optString(i);
+                JSONArray evidence = sources.optJSONArray(date);
+                if (evidence == null) continue;
+                app.action(result, "Записи за " + AnalysisReport.displayDate(date), Ui.Style.CARD, 4,
+                        () -> showEvidence(date, evidence));
+            }
+        }
+        if (!report.optString("coverage").isEmpty()) {
+            ui.block(result, ui.heading("Полнота данных"), 10);
+            ui.block(result, ui.note(report.optString("coverage")), 3);
+        } else if (report.has("result")) {
+            ui.block(result, ui.text(report.optString("result"), 16, Ui.TEXT, false), 8);
+        }
+        ui.block(screen, result, 12);
+    }
+
+    private void showEvidence(String day, JSONArray evidence) {
+        List<String> rows = new ArrayList<>();
+        for (int i = 0; i < evidence.length(); i++) rows.add(evidence.optString(i));
+        app.alert(AnalysisReport.displayDate(day), String.join("\n\n", rows));
+    }
+
+    private void submitCombined(String range, List<String> data, JSONObject sources, Runnable completed) {
+        String input = analysisInput(range, data);
+        if (input == null) return;
+        JSONObject finding = object(json("text", json("type", "string"), "dates",
+                json("type", "array", "items", json("type", "string"))), "text", "dates");
+        JSONObject schema = json("type", "json_schema", "name", "gymapp_dated_analysis", "strict", true,
+                "schema", object(json("findings", json("type", "array", "items", finding),
+                        "coverage", json("type", "string")), "findings", "coverage"));
+        withAccount(() -> run("Анализируем записи…", () -> {
+            String answer = chat.respond(modelForRequest().id(), COMBINED_PROMPT, input, schema);
+            try {
+                return AnalysisReport.parse(answer, range, sources);
+            } catch (java.io.IOException invalid) {
+                throw new ChatGptClient.Failure(invalid.getMessage());
+            }
+        }, result -> {
+            if (app.save(() -> store.saveCombinedAnalysis(result))) completed.run();
+        }));
     }
 
     private void check(LinearLayout parent, String label, boolean value, Consumer<Boolean> changed) {
@@ -375,11 +449,11 @@ final class CoachScreens {
         if (options.workouts) {
             List<JSONObject> workouts = store.workouts();
             Collections.reverse(workouts);
-            List<String> records = new ArrayList<>();
+            List<DatedEntry> records = new ArrayList<>();
             for (JSONObject workout : workouts) {
                 LocalDate date = ProgressScreens.date(workout);
                 if (!date.isBefore(first) && !date.isAfter(options.end)) {
-                    records.add(app.progress.workoutContext(workout, options.notes));
+                    records.add(new DatedEntry(date, app.progress.workoutContext(workout, options.notes)));
                 }
             }
             sections.add(new AnalysisSection("Тренировки", records));
@@ -401,7 +475,7 @@ final class CoachScreens {
                 byDay.computeIfAbsent(entry.date(), ignored -> new ArrayList<>()).add(entry);
             }
         }
-        List<String> records = new ArrayList<>();
+        List<DatedEntry> records = new ArrayList<>();
         for (java.util.Map.Entry<LocalDate, List<NutritionEntry>> day : byDay.entrySet()) {
             List<NutritionEntry> dayEntries = day.getValue();
             Collections.reverse(dayEntries);
@@ -413,17 +487,23 @@ final class CoachScreens {
             for (NutritionEntry entry : dayEntries) {
                 content.append('\n').append(NutritionScreens.entryContext(entry, options.notes));
             }
-            records.add(content.toString());
+            records.add(new DatedEntry(day.getKey(), content.toString()));
         }
         return new AnalysisSection(title, records);
     }
 
-    private void submitAnalysis(String key, String range, List<String> data, String prompt, Runnable completed) {
+    private String analysisInput(String range, List<String> data) {
         String input = "Период: " + range + "\n\n" + String.join("\n\n", data);
         if (input.length() > 54_000) {
             app.alert("Слишком много записей", "Выбери более короткий период для анализа.");
-            return;
+            return null;
         }
+        return input;
+    }
+
+    private void submitAnalysis(String key, String range, List<String> data, String prompt, Runnable completed) {
+        String input = analysisInput(range, data);
+        if (input == null) return;
         withAccount(() -> run("Анализируем записи…", () -> chat.respond(modelForRequest().id(),
                 prompt, input, null), answer -> {
             if (app.save(() -> store.saveAnalysis(key, answer, range))) completed.run();

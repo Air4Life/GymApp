@@ -73,6 +73,8 @@ final class ExerciseCatalog {
     private final Map<String, Exercise> bundled;
     private final Map<String, Exercise> personal = new LinkedHashMap<>();
     private Map<String, Exercise> online = Map.of();
+    private Map<String, Exercise> archived = Map.of();
+    private String lastFeed = "";
     private Status status = Status.OFFLINE;
     private long lastRefresh;
     private long lastAttempt;
@@ -101,14 +103,13 @@ final class ExerciseCatalog {
             throw new IOException("Не удалось открыть каталог", malformed);
         }
 
-        for (JSONObject row : store.personalExercises()) {
-            Exercise exercise = personalEntry(row);
-            personal.put(exercise.id(), exercise);
-        }
+        reloadPrivateEntries();
 
         synchronized (FEED_FILE_LOCK) {
             try (InputStream input = savedFeed.openRead()) {
-                online = parseFeed(read(input, MAX_FEED_BYTES), bundled.keySet());
+                byte[] bytes = read(input, MAX_FEED_BYTES);
+                online = parseFeed(bytes, bundled.keySet());
+                lastFeed = new String(bytes, StandardCharsets.UTF_8);
                 lastRefresh = savedFeed.getBaseFile().lastModified();
             } catch (FileNotFoundException absent) {
                 // First launch always has the bundled catalog.
@@ -122,7 +123,9 @@ final class ExerciseCatalog {
         Exercise custom = personal.get(id);
         if (custom != null) return custom;
         Exercise local = bundled.get(id);
-        return local != null ? local : online.get(id);
+        if (local != null) return local;
+        Exercise remote = online.get(id);
+        return remote != null ? remote : archived.get(id);
     }
 
     String name(String id) {
@@ -133,6 +136,9 @@ final class ExerciseCatalog {
     List<Exercise> all() {
         List<Exercise> items = new ArrayList<>(bundled.values());
         items.addAll(online.values());
+        for (Exercise exercise : archived.values()) {
+            if (!online.containsKey(exercise.id())) items.add(exercise);
+        }
         items.addAll(personal.values());
         return items;
     }
@@ -180,7 +186,43 @@ final class ExerciseCatalog {
         return exercise;
     }
 
-    int size() { return bundled.size() + online.size() + personal.size(); }
+    void reloadPrivateEntries() {
+        personal.clear();
+        for (JSONObject row : store.personalExercises()) {
+            Exercise exercise = personalEntry(row);
+            personal.put(exercise.id(), exercise);
+        }
+        archived = Map.of();
+        String content = store.archivedCatalog();
+        if (!content.isEmpty()) {
+            try {
+                archived = parseFeed(content.getBytes(StandardCharsets.UTF_8), bundled.keySet());
+            } catch (IOException invalid) {
+                // The journal still has references by stable exercise ID.
+            }
+        }
+    }
+
+    String catalogForBackup() {
+        // Keep remote exercise names available after a restore with no network.
+        String previous = store.archivedCatalog();
+        if (lastFeed.isEmpty()) return previous;
+        if (previous.isEmpty() || online.keySet().containsAll(archived.keySet())) return lastFeed;
+        try {
+            JSONArray current = new JSONObject(lastFeed).getJSONArray("entries");
+            JSONArray old = new JSONObject(previous).getJSONArray("entries");
+            for (JSONObject row : LocalStore.rows(old)) {
+                if (!online.containsKey(row.optString("id"))) current.put(row);
+            }
+            String merged = LocalStore.json("schema", 1, "entries", current).toString();
+            if (current.length() <= 400 && merged.getBytes(StandardCharsets.UTF_8).length <= MAX_FEED_BYTES) return merged;
+        } catch (JSONException invalid) {
+            return lastFeed;
+        }
+        return lastFeed;
+    }
+
+    int size() { return all().size(); }
     Status status() { return status; }
     void observeChanges(Runnable listener) { changed = listener; }
 
@@ -245,6 +287,7 @@ final class ExerciseCatalog {
                 publish(() -> {
                     refreshing = false;
                     online = result;
+                    lastFeed = new String(bytes, StandardCharsets.UTF_8);
                     lastRefresh = System.currentTimeMillis();
                     status = hasConnection() ? Status.READY : Status.OFFLINE;
                     changed.run();

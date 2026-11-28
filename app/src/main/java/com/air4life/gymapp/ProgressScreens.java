@@ -56,6 +56,8 @@ final class ProgressScreens {
         ui.weight(options, ui.chip("Тренировки", !body, () -> { body = false; show(); }), 1, 0);
         ui.weight(options, ui.chip("Тело", body, () -> { body = true; show(); }), 1, 5);
         ui.block(screen, options, 14);
+        app.action(screen, "Сравнить недели", Ui.Style.OUTLINE, 10,
+                () -> new WeeklyComparison(app).open(this::show));
         if (body) body(screen); else history(screen);
     }
 
@@ -219,10 +221,13 @@ final class ProgressScreens {
         app.action(screen, "Анализ с ChatGPT", Ui.Style.OUTLINE, 13,
                 () -> app.coach.analysis("workout:" + id, "Анализ тренировки", date(workout), workout, refresh));
         showAnalysis(screen, "workout:" + id);
+        app.action(screen, "Повторить тренировку", Ui.Style.CARD, 8, () -> app.training.repeatWorkout(workout));
         ui.block(screen, ui.heading("Упражнения"), 17);
         for (JSONObject exercise : rows(array(workout, "exercises"))) {
             LinearLayout card = ui.card();
             card.addView(ui.heading(app.catalog.name(exercise.optString("id"))));
+            if (exercise.has("replacedFrom")) ui.block(card,
+                    ui.note("Вместо " + app.catalog.name(exercise.optString("replacedFrom"))), 3);
             ui.block(card, ui.note(describeSets(rows(array(exercise, "sets")))), 3);
             if (exercise.has("rir")) ui.block(card, ui.note("Повторений в запасе: " + exercise.optInt("rir")), 3);
             String comment = exercise.optString("comment");

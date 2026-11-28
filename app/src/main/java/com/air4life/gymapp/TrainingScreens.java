@@ -97,6 +97,7 @@ final class TrainingScreens {
             }
         }
         app.action(screen, "Каталог упражнений", Ui.Style.CARD, 8, () -> catalog(null, this::today));
+        app.action(screen, "Мой зал", Ui.Style.CARD, 7, app.gym::show);
         List<JSONObject> workouts = store.workouts();
         if (!workouts.isEmpty()) {
             JSONObject latest = workouts.get(0);
@@ -104,7 +105,10 @@ final class TrainingScreens {
             ui.block(screen, ui.item(latest.optString("name"), MainActivity.date(
                     LocalDate.parse(latest.optString("date"))), "›",
                     () -> app.progress.workout(latest.optString("id"), this::today)), 8);
+            if (active == null) app.action(screen, "Повторить прошлую тренировку", Ui.Style.OUTLINE, 7,
+                    () -> repeatWorkout(latest));
         }
+        app.action(screen, "Резервная копия", Ui.Style.QUIET, 10, app.backup::show);
     }
 
     void showWeek(LocalDate date) {
@@ -329,6 +333,8 @@ final class TrainingScreens {
         String equipment = "";
     }
 
+    void pickExercise(Consumer<ExerciseCatalog.Exercise> select, Runnable back) { catalog(select, back); }
+
     private void catalog(Consumer<ExerciseCatalog.Exercise> select, Runnable back) {
         catalog(select, back, new CatalogFilters());
     }
@@ -472,6 +478,7 @@ final class TrainingScreens {
         }
         LinearLayout screen = app.screen("Упражнение", exercise.name(), back, false);
         ui.block(screen, ui.note(exercise.details()), 4);
+        showMachine(screen, exercise.id());
         if (exercise.personal()) {
             if (!exercise.description().isEmpty()) {
                 ui.block(screen, ui.heading("Техника и заметки"), 18);
@@ -559,10 +566,72 @@ final class TrainingScreens {
             draft = json("id", LocalStore.newId(), "name", "Тренировка", "date", LocalDate.now().toString(),
                     "startedAt", System.currentTimeMillis(), "exercises", new JSONArray(), "index", 0);
         }
-        session = new Session(live, false, draft, this::today);
+        session = new Session(live, false, draft, () -> app.selectTab(0));
         if (plan != null && array(draft, "exercises").length() == 0) useTemplate(session, plan);
         if (!persist(session)) return;
         sessionScreen();
+    }
+
+    void repeatWorkout(JSONObject workout) {
+        flush();
+        if (store.draft(true) != null) {
+            app.confirm("Тренировка в процессе", "Можно продолжить текущую тренировку.",
+                    "Продолжить", () -> start(true, null));
+            return;
+        }
+        JSONArray exercises = new JSONArray();
+        for (JSONObject previous : rows(array(workout, "exercises"))) {
+            JSONArray sets = new JSONArray();
+            for (JSONObject value : rows(array(previous, "sets"))) {
+                sets.put(json("weight", value.optString("weight"), "reps", value.optString("reps"), "done", false));
+            }
+            if (sets.length() > 0) exercises.put(json("id", previous.optString("id"), "sets", sets,
+                    "rest", previous.optInt("rest", 90)));
+        }
+        JSONObject draft = json("id", LocalStore.newId(), "name", workout.optString("name", "Тренировка"),
+                "date", LocalDate.now().toString(), "startedAt", System.currentTimeMillis(),
+                "exercises", exercises, "index", 0);
+        session = new Session(true, false, draft, () -> app.selectTab(0));
+        if (persist(session)) sessionScreen();
+    }
+
+    private void showMachine(LinearLayout screen, String exerciseId) {
+        MachineProfile machine = store.machineFor(exerciseId);
+        if (machine != null) ui.block(screen, ui.item(machine.name(), machine.settings(), "", null), 8);
+    }
+
+    private void replaceExercise(Session current, int index) {
+        catalog(chosen -> {
+            List<JSONObject> moves = rows(array(current.data, "exercises"));
+            JSONObject original = moves.get(index);
+            String oldId = original.optString("id");
+            if (chosen.id().equals(oldId)) {
+                sessionScreen();
+                return;
+            }
+            JSONArray completed = new JSONArray();
+            JSONArray pending = new JSONArray();
+            JSONObject previous = store.previous(chosen.id(), current.date(), current.data.optString("id"));
+            String weight = previous == null ? "0" : previous.optString("weight");
+            for (JSONObject value : rows(array(original, "sets"))) {
+                if (value.optBoolean("done")) completed.put(value);
+                else pending.put(json("weight", weight, "reps", value.optString("reps"), "done", false));
+            }
+            if (pending.length() == 0) {
+                pending.put(json("weight", weight, "reps", previous == null ? "" : previous.optString("reps"),
+                        "done", false));
+            }
+            JSONObject replacement = json("id", chosen.id(), "sets", pending,
+                    "rest", original.optInt("rest", 90), "replacedFrom", oldId);
+            int target = index;
+            if (completed.length() == 0) moves.set(index, replacement);
+            else {
+                set(original, "sets", completed);
+                moves.add(++target, replacement);
+            }
+            set(current.data, "exercises", new JSONArray(moves));
+            jump(current, target);
+        }, this::sessionScreen);
     }
 
     void editCompleted(JSONObject value, Runnable back) {
@@ -634,7 +703,11 @@ final class TrainingScreens {
             JSONObject previous = store.previous(row.optString("id"), current.date(), current.data.optString("id"));
             if (previous != null) ui.block(screen, ui.item("В прошлый раз",
                     MainActivity.decimal(previous.optDouble("weight")) + " кг × " + previous.optInt("reps"), "", null), 9);
+            if (row.has("replacedFrom")) ui.block(screen,
+                    ui.note("Вместо " + catalog.name(row.optString("replacedFrom"))), 4);
+            showMachine(screen, row.optString("id"));
             movementCard(screen, current, row, index, true);
+            app.action(screen, "Заменить упражнение", Ui.Style.OUTLINE, 8, () -> replaceExercise(current, index));
             timer(screen, current);
             LinearLayout navigation = ui.row();
             if (index > 0) ui.weight(navigation, ui.button("Предыдущее", Ui.Style.CARD,

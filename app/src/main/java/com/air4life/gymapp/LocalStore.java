@@ -84,6 +84,14 @@ final class LocalStore {
     private void update(Change change) throws IOException {
         JSONObject next = copy(state);
         change.apply(next);
+        write(next);
+    }
+
+    JSONObject snapshot() { return copy(state); }
+
+    void restore(JSONObject journal) throws IOException { write(copy(journal)); }
+
+    private void write(JSONObject next) throws IOException {
         set(next, "version", 1);
         FileOutputStream output = file.startWrite();
         try {
@@ -223,9 +231,69 @@ final class LocalStore {
     }
 
     void saveNutrition(NutritionEntry entry) throws IOException {
+        saveNutrition(List.of(entry));
+    }
+
+    void saveNutrition(List<NutritionEntry> entries) throws IOException {
         update(root -> {
-            set(section(root, "nutrition"), entry.id(), entry.toJson());
+            JSONObject index = section(root, "nutrition");
+            for (NutritionEntry entry : entries) set(index, entry.id(), entry.toJson());
             section(root, "analysis").remove("combined");
+        });
+    }
+
+    List<JSONObject> mealTemplates() { return ordered("mealTemplates"); }
+
+    void saveMealTemplate(JSONObject template) throws IOException {
+        update(root -> set(section(root, "mealTemplates"), template.optString("id"), copy(template)));
+    }
+
+    void deleteMealTemplate(String id) throws IOException {
+        update(root -> section(root, "mealTemplates").remove(id));
+    }
+
+    List<MachineProfile> machines() {
+        List<MachineProfile> machines = new ArrayList<>();
+        for (JSONObject row : ordered("machines")) machines.add(MachineProfile.fromJson(row));
+        machines.sort(Comparator.comparing(MachineProfile::name,
+                java.text.Collator.getInstance(java.util.Locale.forLanguageTag("ru"))));
+        return machines;
+    }
+
+    MachineProfile machine(String id) {
+        JSONObject row = section(state, "machines").optJSONObject(id);
+        return row == null ? null : MachineProfile.fromJson(row);
+    }
+
+    MachineProfile machineFor(String exerciseId) {
+        return machine(section(state, "exerciseMachines").optString(exerciseId));
+    }
+
+    List<String> linkedExercises(String machineId) {
+        List<String> result = new ArrayList<>();
+        JSONObject links = section(state, "exerciseMachines");
+        for (Iterator<String> keys = links.keys(); keys.hasNext();) {
+            String exercise = keys.next();
+            if (machineId.equals(links.optString(exercise))) result.add(exercise);
+        }
+        return result;
+    }
+
+    void saveMachine(MachineProfile machine) throws IOException {
+        update(root -> set(section(root, "machines"), machine.id(), machine.toJson()));
+    }
+
+    void linkMachine(String exercise, String machineId) throws IOException {
+        if (machineId != null && machine(machineId) == null) throw new IOException("Machine no longer exists");
+        update(root -> set(section(root, "exerciseMachines"), exercise, machineId));
+    }
+
+    void deleteMachine(String machineId) throws IOException {
+        List<String> links = linkedExercises(machineId);
+        update(root -> {
+            section(root, "machines").remove(machineId);
+            JSONObject index = section(root, "exerciseMachines");
+            for (String exercise : links) index.remove(exercise);
         });
     }
 
@@ -261,6 +329,12 @@ final class LocalStore {
             section(root, "analysis").remove("body");
         });
     }
+
+    void saveCombinedAnalysis(JSONObject value) throws IOException {
+        update(root -> set(section(root, "analysis"), "combined", copy(value)));
+    }
+
+    String archivedCatalog() { return state.optString("archivedCatalog"); }
 
     JSONObject analysis(String key) { return section(state, "analysis").optJSONObject(key); }
 
