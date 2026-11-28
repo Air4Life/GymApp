@@ -12,10 +12,11 @@
     "id": "lat_pulldown",
     "name": "Тяга верхнего блока",
     "muscle": "Спина",
-    "equipment": "Блок",
+    "equipment": "Верхний блок",
     "provider": "cc0",
     "description": "Зафиксируй бёдра под упором. Тяни рукоять к верхней части груди, опуская локти вниз. Верни рукоять плавно.",
-    "source": "https://raw.githubusercontent.com/namnq/workout-free-videos/v2.0.0/media/video/lat-pull-down.mp4"
+    "source": "https://raw.githubusercontent.com/namnq/workout-free-videos/v2.0.0/media/video/lat-pull-down.mp4",
+    "equipmentGroup": "Тренажёры"
   },
   {
     "id": "dumbbell_press",
@@ -48,10 +49,11 @@
     "id": "leg_press",
     "name": "Жим ногами",
     "muscle": "Ноги",
-    "equipment": "Тренажёр",
+    "equipment": "Тренажёр жима ногами",
     "provider": "cc0",
     "description": "Прижми спину и таз к сиденью. Опускай платформу, пока таз сохраняет контакт со спинкой. Плавно выжми платформу.",
-    "source": "https://raw.githubusercontent.com/namnq/workout-free-videos/v2.0.0/media/video/leg-press.mp4"
+    "source": "https://raw.githubusercontent.com/namnq/workout-free-videos/v2.0.0/media/video/leg-press.mp4",
+    "equipmentGroup": "Тренажёры"
   },
   {
     "id": "deadlift",
@@ -66,19 +68,21 @@
     "id": "leg_curl",
     "name": "Сгибание ног сидя",
     "muscle": "Ноги",
-    "equipment": "Тренажёр",
+    "equipment": "Тренажёр сгибания ног",
     "provider": "cc0",
     "description": "Выставь ось тренажёра по линии колена. Согни ноги, прижимая бёдра к сиденью. Медленно верни валик.",
-    "source": "https://raw.githubusercontent.com/namnq/workout-free-videos/v2.0.0/media/video/seated-leg-curl.mp4"
+    "source": "https://raw.githubusercontent.com/namnq/workout-free-videos/v2.0.0/media/video/seated-leg-curl.mp4",
+    "equipmentGroup": "Тренажёры"
   },
   {
     "id": "leg_extension",
     "name": "Разгибание ног",
     "muscle": "Ноги",
-    "equipment": "Тренажёр",
+    "equipment": "Тренажёр разгибания ног",
     "provider": "ymove",
     "description": "Совмести ось тренажёра с коленями. Плавно разогни ноги и подконтрольно опусти валик.",
-    "source": "https://raw.githubusercontent.com/ymove-app/exercise-api/main/free-videos/leg-extension.mp4"
+    "source": "https://raw.githubusercontent.com/ymove-app/exercise-api/main/free-videos/leg-extension.mp4",
+    "equipmentGroup": "Тренажёры"
   },
   {
     "id": "hip_thrust",
@@ -93,10 +97,11 @@
     "id": "horizontal_row",
     "name": "Тяга горизонтального блока",
     "muscle": "Спина",
-    "equipment": "Блок",
+    "equipment": "Нижний блок",
     "provider": "cc0",
     "description": "Сохраняй спокойное положение корпуса. Тяни рукоять к животу, затем выпрями руки под контролем.",
-    "source": "https://raw.githubusercontent.com/namnq/workout-free-videos/v2.0.0/media/video/seated-cable-row.mp4"
+    "source": "https://raw.githubusercontent.com/namnq/workout-free-videos/v2.0.0/media/video/seated-cable-row.mp4",
+    "equipmentGroup": "Тренажёры"
   },
   {
     "id": "barbell_row",
@@ -111,10 +116,11 @@
     "id": "pull_up",
     "name": "Подтягивания широким хватом",
     "muscle": "Спина",
-    "equipment": "Вес тела",
+    "equipment": "Турник",
     "provider": "cc0",
     "description": "Повисни на перекладине. Поднимись за счёт движения лопаток и локтей. Опускайся плавно.",
-    "source": "https://raw.githubusercontent.com/namnq/workout-free-videos/v2.0.0/media/video/wide-grip-pull-up.mp4"
+    "source": "https://raw.githubusercontent.com/namnq/workout-free-videos/v2.0.0/media/video/wide-grip-pull-up.mp4",
+    "equipmentGroup": "Вес тела"
   },
   {
     "id": "overhead_press",
@@ -138,10 +144,11 @@
     "id": "face_pull",
     "name": "Тяга каната к лицу",
     "muscle": "Плечи",
-    "equipment": "Блок",
+    "equipment": "Кроссовер",
     "provider": "ymove",
     "description": "Выставь блок примерно на высоту лица. Тяни канат к лицу, разводя руки. Вернись без рывка.",
-    "source": "https://raw.githubusercontent.com/ymove-app/exercise-api/main/free-videos/cable-rope-face-pull.mp4"
+    "source": "https://raw.githubusercontent.com/ymove-app/exercise-api/main/free-videos/cable-rope-face-pull.mp4",
+    "equipmentGroup": "Тренажёры"
   },
   {
     "id": "barbell_curl",
@@ -156,28 +163,31 @@
     "id": "triceps_pushdown",
     "name": "Разгибание рук на блоке",
     "muscle": "Руки",
-    "equipment": "Блок",
+    "equipment": "Верхний блок",
     "provider": "ymove",
     "description": "Зафиксируй локти у корпуса. Разогни руки вниз, затем верни рукоять, сохраняя положение плеч.",
-    "source": "https://raw.githubusercontent.com/ymove-app/exercise-api/main/free-videos/cable-tricep-pushdown.mp4"
+    "source": "https://raw.githubusercontent.com/ymove-app/exercise-api/main/free-videos/cable-tricep-pushdown.mp4",
+    "equipmentGroup": "Тренажёры"
   },
   {
     "id": "calf_raise",
     "name": "Подъём на носки сидя",
     "muscle": "Ноги",
-    "equipment": "Тренажёр",
+    "equipment": "Тренажёр для икр сидя",
     "provider": "cc0",
     "description": "Поставь переднюю часть стоп на платформу. Подними пятки, сделай короткую паузу и плавно опусти.",
-    "source": "https://raw.githubusercontent.com/namnq/workout-free-videos/v2.0.0/media/video/seated-calf-raise.mp4"
+    "source": "https://raw.githubusercontent.com/namnq/workout-free-videos/v2.0.0/media/video/seated-calf-raise.mp4",
+    "equipmentGroup": "Тренажёры"
   },
   {
     "id": "hyperextension",
     "name": "Гиперэкстензия",
     "muscle": "Спина",
-    "equipment": "Тренажёр",
+    "equipment": "Скамья для гиперэкстензии",
     "provider": "cc0",
     "description": "Установи упор под тазом. Наклонись в тазобедренных суставах. Поднимись до прямой линии корпуса и ног.",
-    "source": "https://raw.githubusercontent.com/namnq/workout-free-videos/v2.0.0/media/video/hyperextension.mp4"
+    "source": "https://raw.githubusercontent.com/namnq/workout-free-videos/v2.0.0/media/video/hyperextension.mp4",
+    "equipmentGroup": "Тренажёры"
   },
   {
     "id": "leg_raise",

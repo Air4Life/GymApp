@@ -29,9 +29,6 @@ import org.json.JSONObject;
 
 import java.io.File;
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.file.Files;
-import java.nio.file.StandardCopyOption;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -326,38 +323,95 @@ final class TrainingScreens {
         dialog.show();
     }
 
+    private static final class CatalogFilters {
+        String query = "";
+        String muscle = "";
+        String equipment = "";
+    }
+
     private void catalog(Consumer<ExerciseCatalog.Exercise> select, Runnable back) {
+        catalog(select, back, new CatalogFilters());
+    }
+
+    private void catalog(Consumer<ExerciseCatalog.Exercise> select, Runnable back, CatalogFilters filter) {
         app.keepScreenOn(false);
         LinearLayout screen = app.screen("", "Каталог упражнений", back, false);
-        EditText search = ui.edit("", "Поиск упражнения", WORDS, 80);
+        EditText search = ui.edit(filter.query, "Поиск упражнения", WORDS, 80);
         ui.block(screen, search, 14);
-        LinkedHashSet<String> groups = new LinkedHashSet<>();
-        for (ExerciseCatalog.Exercise exercise : catalog.all()) groups.add(exercise.muscle());
-        List<String> filters = new ArrayList<>(groups);
-        filters.add(0, "Все мышцы");
-        String[] muscle = {""};
-        TextView filter = ui.button("Все мышцы  ▾", Ui.Style.OUTLINE, () -> {});
-        ui.block(screen, filter, 8);
+        LinearLayout choices = ui.row();
+        TextView muscles = ui.button(dropdown(filter.muscle, "Все мышцы"), Ui.Style.OUTLINE, () -> {});
+        TextView equipment = ui.button(dropdown(filter.equipment, "Оборудование"), Ui.Style.OUTLINE, () -> {});
+        ui.weight(choices, muscles, 1, 0);
+        ui.weight(choices, equipment, 1, 6);
+        ui.block(screen, choices, 8);
+
+        LinearLayout statusLine = ui.row();
+        TextView status = ui.note("");
+        ui.weight(statusLine, status, 1, 0);
+        TextView sync = ui.button("↻", Ui.Style.QUIET, () -> {
+            if (!catalog.hasInternet()) app.message("Для обновления каталога нужен интернет.");
+            else catalog.refresh(true);
+        });
+        sync.setContentDescription("Обновить каталог");
+        statusLine.addView(sync, new LinearLayout.LayoutParams(ui.dp(50), -2));
+        ui.block(screen, statusLine, 4);
+
         LinearLayout results = ui.column();
-        ui.block(screen, results, 12);
-        Runnable refresh = () -> {
+        ui.block(screen, results, 2);
+        Runnable render = () -> {
+            if (screen != app.currentScreen()) return;
+            String connection = switch (catalog.status()) {
+                case READY -> "";
+                case UPDATING -> " · Обновление…";
+                case OFFLINE -> " · Офлайн";
+                case UNAVAILABLE -> " · Обновление недоступно";
+            };
+            status.setText(app.getString(R.string.catalog_size, catalog.size(), connection));
             results.removeAllViews();
-            List<ExerciseCatalog.Exercise> found = catalog.search(MainActivity.value(search), muscle[0]);
+            List<ExerciseCatalog.Exercise> found = catalog.search(filter.query, filter.muscle, filter.equipment);
             for (ExerciseCatalog.Exercise exercise : found) {
                 ui.block(results, ui.item(exercise.name(), exercise.details(), "›", () -> {
                     app.hideKeyboard();
-                    exerciseDetail(exercise, select, () -> catalog(select, back));
+                    exerciseDetail(exercise, select, () -> catalog(select, back, filter));
                 }), 5);
             }
-            if (found.isEmpty()) results.addView(ui.note("Упражнения не найдены."));
+            if (found.isEmpty()) {
+                ui.block(results, ui.note("Ничего не найдено. Измени параметры поиска."), 4);
+            }
         };
-        filter.setOnClickListener(v -> app.choices("Группа мышц", filters.toArray(new String[0]), choice -> {
-            muscle[0] = choice == 0 ? "" : filters.get(choice);
-            filter.setText(app.getString(R.string.dropdown, filters.get(choice)));
-            refresh.run();
-        }));
-        ui.watch(search, query -> refresh.run());
-        refresh.run();
+        muscles.setOnClickListener(v -> {
+            LinkedHashSet<String> groups = new LinkedHashSet<>();
+            for (ExerciseCatalog.Exercise exercise : catalog.all()) groups.add(exercise.muscle());
+            chooseFilter("Группа мышц", "Все мышцы", new ArrayList<>(groups), choice -> {
+                filter.muscle = choice;
+                muscles.setText(dropdown(choice, "Все мышцы"));
+                render.run();
+            });
+        });
+        equipment.setOnClickListener(v -> chooseFilter("Оборудование", "Всё оборудование",
+                catalog.equipmentFilters(), choice -> {
+                    filter.equipment = choice;
+                    equipment.setText(dropdown(choice, "Оборудование"));
+                    render.run();
+                }));
+        ui.watch(search, query -> {
+            filter.query = query;
+            render.run();
+        });
+        catalog.observeChanges(render);
+        catalog.refresh(false);
+        render.run();
+    }
+
+    private String dropdown(String selection, String defaultLabel) {
+        return app.getString(R.string.dropdown, selection.isEmpty() ? defaultLabel : selection);
+    }
+
+    private void chooseFilter(String title, String all, List<String> values, Consumer<String> selected) {
+        String[] choices = new String[values.size() + 1];
+        choices[0] = all;
+        for (int i = 0; i < values.size(); i++) choices[i + 1] = values.get(i);
+        app.choices(title, choices, index -> selected.accept(index == 0 ? "" : choices[index]));
     }
 
     private void exerciseDetail(ExerciseCatalog.Exercise exercise, Consumer<ExerciseCatalog.Exercise> select,
@@ -372,7 +426,6 @@ final class TrainingScreens {
         preview.setBackground(ui.background(Ui.SURFACE, 18, 0));
         preview.setClipToOutline(true);
         ImageView image = new ImageView(app);
-        image.setImageDrawable(catalog.preview(exercise));
         image.setScaleType(ImageView.ScaleType.FIT_CENTER);
         preview.addView(image, new FrameLayout.LayoutParams(-1, -1));
         TextView play = ui.button("▶", Ui.Style.PRIMARY, () -> video(exercise,
@@ -389,27 +442,36 @@ final class TrainingScreens {
         LinearLayout.LayoutParams box = new LinearLayout.LayoutParams(-1, ui.dp(222));
         box.topMargin = ui.dp(15);
         screen.addView(preview, box);
+        catalog.loadPreview(exercise, drawable -> {
+            if (screen == app.currentScreen()) image.setImageDrawable(drawable);
+        });
+        if (!exercise.bundled()) ui.block(screen, ui.note(catalog.offlineVideo(exercise)
+                ? "Видео доступно офлайн" : "Для первого просмотра видео нужен интернет"), 6);
         ui.block(screen, ui.heading("Техника"), 18);
         ui.block(screen, ui.text(exercise.description(), 16, Ui.TEXT, false), 7);
-        ui.block(screen, ui.note("Видео: " + exercise.sponsor()), 12);
+        ui.block(screen, ui.note("Видео · " + exercise.sponsor()), 12);
         if (select != null) app.footer("Добавить упражнение", () -> select.accept(exercise));
     }
 
     private void video(ExerciseCatalog.Exercise exercise, Runnable back) {
-        File cached = new File(app.getCacheDir(), exercise.id() + ".mp4");
-        try {
-            if (!cached.exists()) {
-                try (InputStream input = app.getAssets().open(exercise.media())) {
-                    Files.copy(input, cached.toPath(), StandardCopyOption.REPLACE_EXISTING);
-                } catch (IOException e) {
-                    cached.delete();
-                    throw e;
-                }
-            }
-        } catch (IOException e) {
-            app.alert("Видео недоступно", "Не удалось открыть ролик.");
+        if (!catalog.offlineVideo(exercise) && !catalog.hasInternet()) {
+            app.alert("Видео ещё не загружено", "Подключись к интернету, чтобы посмотреть ролик.");
             return;
         }
+        LinearLayout loading = app.screen(exercise.name(), "", back, false);
+        ui.block(loading, ui.note("Открываем видео…"), 12);
+        catalog.loadVideo(exercise, file -> {
+            if (loading == app.currentScreen()) playVideo(exercise, file, back);
+        }, () -> {
+            if (loading != app.currentScreen()) return;
+            back.run();
+            app.alert("Не удалось открыть видео", exercise.bundled()
+                    ? "Открой упражнение и попробуй ещё раз."
+                    : "Проверь подключение к интернету и попробуй ещё раз.");
+        });
+    }
+
+    private void playVideo(ExerciseCatalog.Exercise exercise, File cached, Runnable back) {
         VideoView player = new VideoView(app);
         LinearLayout screen = app.screen(exercise.name(), "", () -> {
             player.stopPlayback();

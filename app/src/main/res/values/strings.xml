@@ -1,3 +1,4 @@
 <resources>
     <string name="dropdown">%1$s  ▾</string>
+    <string name="catalog_size">Упражнений: %1$d%2$s</string>
 </resources>

@@ -69,13 +69,20 @@ public final class MainActivity extends Activity {
         super.onSaveInstanceState(out);
     }
 
+    @Override protected void onStart() {
+        super.onStart();
+        if (catalog != null) catalog.start();
+    }
+
     @Override protected void onStop() {
+        if (catalog != null) catalog.stop();
         if (training != null) training.flush();
         super.onStop();
     }
 
     @Override protected void onDestroy() {
         if (coach != null) coach.close();
+        if (catalog != null) catalog.close();
         if (training != null) training.flush();
         super.onDestroy();
     }
@@ -98,6 +105,7 @@ public final class MainActivity extends Activity {
     }
 
     LinearLayout screen(String bar, String title, Runnable onBack, boolean navigation) {
+        if (catalog != null) catalog.observeChanges(() -> {});
         back = onBack;
         root = ui.column();
         root.setBackgroundColor(Ui.BACKGROUND);
