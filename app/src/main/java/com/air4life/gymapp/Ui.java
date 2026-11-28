@@ -235,6 +235,15 @@ final class Ui {
                     canvas.drawLine(14, 21, 14, 13, paint);
                     canvas.drawLine(19, 21, 19, 4, paint);
                 }
+                case 3 -> {
+                    canvas.drawLine(6, 3, 6, 9, paint);
+                    canvas.drawLine(10, 3, 10, 9, paint);
+                    canvas.drawLine(2, 3, 2, 9, paint);
+                    canvas.drawRoundRect(2, 7, 10, 13, 3, 3, paint);
+                    canvas.drawLine(6, 13, 6, 22, paint);
+                    canvas.drawOval(15, 3, 22, 13, paint);
+                    canvas.drawLine(18.5f, 13, 18.5f, 22, paint);
+                }
                 default -> {
                     canvas.drawCircle(12, 7, 4, paint);
                     shoulders.rewind();

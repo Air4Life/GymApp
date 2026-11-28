@@ -344,6 +344,11 @@ final class TrainingScreens {
         ui.weight(choices, muscles, 1, 0);
         ui.weight(choices, equipment, 1, 6);
         ui.block(screen, choices, 8);
+        app.action(screen, "Своё упражнение", Ui.Style.CARD, 8, () ->
+                personalEditor(null, filter.query.trim(), exercise -> {
+                    if (select != null) select.accept(exercise);
+                    else exerciseDetail(exercise, null, () -> catalog(select, back, filter));
+                }, () -> catalog(select, back, filter)));
 
         LinearLayout statusLine = ui.row();
         TextView status = ui.note("");
@@ -370,7 +375,7 @@ final class TrainingScreens {
             results.removeAllViews();
             List<ExerciseCatalog.Exercise> found = catalog.search(filter.query, filter.muscle, filter.equipment);
             for (ExerciseCatalog.Exercise exercise : found) {
-                ui.block(results, ui.item(exercise.name(), exercise.details(), "›", () -> {
+                ui.block(results, ui.item(exercise.name(), exercise.details() + (exercise.personal() ? " · Своё" : ""), "›", () -> {
                     app.hideKeyboard();
                     exerciseDetail(exercise, select, () -> catalog(select, back, filter));
                 }), 5);
@@ -414,6 +419,51 @@ final class TrainingScreens {
         app.choices(title, choices, index -> selected.accept(index == 0 ? "" : choices[index]));
     }
 
+    private void personalEditor(ExerciseCatalog.Exercise existing, String initialName,
+                                Consumer<ExerciseCatalog.Exercise> saved, Runnable back) {
+        LinearLayout screen = app.screen("", existing == null ? "Своё упражнение" : "Редактировать упражнение",
+                back, false);
+        EditText name = labeled(screen, "Название упражнения", existing == null ? initialName : existing.name(),
+                WORDS, 120);
+        EditText equipment = labeled(screen, "Название тренажёра или снаряда",
+                existing == null ? "" : existing.equipment(), WORDS, 90);
+        String[] muscle = {existing == null ? "Другое" : existing.muscle()};
+        String[] group = {existing == null ? ExerciseCatalog.MACHINES : existing.equipmentGroup()};
+        personalChoice(screen, "Группа мышц", muscle,
+                new String[] {"Ноги", "Ягодицы", "Спина", "Грудь", "Плечи", "Руки", "Корпус", "Всё тело", "Другое"});
+        personalChoice(screen, "Тип оборудования", group,
+                new String[] {ExerciseCatalog.MACHINES, "Штанга", "Гантели", "Гири", "Вес тела", "Другое"});
+        EditText description = labeled(screen, "Техника или настройки (по желанию)",
+                existing == null ? "" : existing.description(), NOTES, 1500);
+        app.footer("Сохранить упражнение", () -> {
+            String title = MainActivity.value(name);
+            String machine = MainActivity.value(equipment);
+            if (title.isEmpty()) { name.setError("Введи название упражнения"); return; }
+            if (machine.isEmpty() && group[0].equals(ExerciseCatalog.MACHINES)) {
+                equipment.setError("Введи название тренажёра");
+                return;
+            }
+            try {
+                ExerciseCatalog.Exercise exercise = catalog.savePersonal(existing, title, muscle[0],
+                        machine.isEmpty() ? group[0] : machine, group[0], MainActivity.value(description));
+                app.hideKeyboard();
+                saved.accept(exercise);
+            } catch (IOException error) {
+                app.alert("Не удалось сохранить", "Проверь свободное место и попробуй ещё раз.");
+            }
+        });
+    }
+
+    private void personalChoice(LinearLayout screen, String title, String[] value, String[] options) {
+        ui.block(screen, ui.note(title), 8);
+        TextView button = ui.button(dropdown(value[0], title), Ui.Style.CARD, () -> {});
+        button.setOnClickListener(view -> app.choices(title, options, chosen -> {
+            value[0] = options[chosen];
+            button.setText(dropdown(value[0], title));
+        }));
+        ui.block(screen, button, 3);
+    }
+
     private void exerciseDetail(ExerciseCatalog.Exercise exercise, Consumer<ExerciseCatalog.Exercise> select,
                                 Runnable back) {
         if (exercise == null) {
@@ -422,6 +472,17 @@ final class TrainingScreens {
         }
         LinearLayout screen = app.screen("Упражнение", exercise.name(), back, false);
         ui.block(screen, ui.note(exercise.details()), 4);
+        if (exercise.personal()) {
+            if (!exercise.description().isEmpty()) {
+                ui.block(screen, ui.heading("Техника и заметки"), 18);
+                ui.block(screen, ui.text(exercise.description(), 16, Ui.TEXT, false), 7);
+            }
+            app.action(screen, "Редактировать упражнение", Ui.Style.OUTLINE, 14, () ->
+                    personalEditor(exercise, "", updated -> exerciseDetail(updated, select, back),
+                            () -> exerciseDetail(exercise, select, back)));
+            if (select != null) app.footer("Добавить упражнение", () -> select.accept(exercise));
+            return;
+        }
         FrameLayout preview = new FrameLayout(app);
         preview.setBackground(ui.background(Ui.SURFACE, 18, 0));
         preview.setClipToOutline(true);

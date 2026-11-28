@@ -57,19 +57,21 @@ final class ExerciseCatalog {
 
     record Exercise(String id, String name, String muscle, String equipment, String equipmentGroup,
                     String description, String keywords, String sponsor,
-                    String revision, int durationSeconds) {
+                    String revision, int durationSeconds, boolean personal) {
         String details() { return muscle + " · " + equipment; }
-        boolean bundled() { return revision.isEmpty(); }
+        boolean bundled() { return !personal && revision.isEmpty(); }
         String mediaName() { return bundled() ? id : id + "-" + revision; }
     }
 
     private final Context context;
+    private final LocalStore store;
     private final ConnectivityManager connectivity;
     private final AtomicFile savedFeed;
     private final File mediaCache;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newFixedThreadPool(2);
     private final Map<String, Exercise> bundled;
+    private final Map<String, Exercise> personal = new LinkedHashMap<>();
     private Map<String, Exercise> online = Map.of();
     private Status status = Status.OFFLINE;
     private long lastRefresh;
@@ -86,7 +88,8 @@ final class ExerciseCatalog {
         @Override public void onLost(Network network) { connectionChanged(); }
     };
 
-    ExerciseCatalog(Context context) throws IOException {
+    ExerciseCatalog(Context context, LocalStore store) throws IOException {
+        this.store = store;
         this.context = context.getApplicationContext();
         connectivity = context.getSystemService(ConnectivityManager.class);
         savedFeed = new AtomicFile(new File(context.getNoBackupFilesDir(), "exercise-catalog.json"));
@@ -96,6 +99,11 @@ final class ExerciseCatalog {
                     false, Set.of());
         } catch (JSONException malformed) {
             throw new IOException("Не удалось открыть каталог", malformed);
+        }
+
+        for (JSONObject row : store.personalExercises()) {
+            Exercise exercise = personalEntry(row);
+            personal.put(exercise.id(), exercise);
         }
 
         synchronized (FEED_FILE_LOCK) {
@@ -111,6 +119,8 @@ final class ExerciseCatalog {
     }
 
     Exercise get(String id) {
+        Exercise custom = personal.get(id);
+        if (custom != null) return custom;
         Exercise local = bundled.get(id);
         return local != null ? local : online.get(id);
     }
@@ -123,6 +133,7 @@ final class ExerciseCatalog {
     List<Exercise> all() {
         List<Exercise> items = new ArrayList<>(bundled.values());
         items.addAll(online.values());
+        items.addAll(personal.values());
         return items;
     }
 
@@ -152,7 +163,24 @@ final class ExerciseCatalog {
         return new ArrayList<>(filters);
     }
 
-    int size() { return bundled.size() + online.size(); }
+    private static Exercise personalEntry(JSONObject row) {
+        return new Exercise(row.optString("id"), row.optString("name"), row.optString("muscle"),
+                row.optString("equipment"), row.optString("equipmentGroup"), row.optString("description"),
+                "", "", "", 0, true);
+    }
+
+    Exercise savePersonal(Exercise current, String name, String muscle, String equipment,
+                          String equipmentGroup, String description) throws IOException {
+        String id = current == null ? "custom_" + LocalStore.newId().replace("-", "") : current.id();
+        JSONObject row = LocalStore.json("id", id, "name", name, "muscle", muscle, "equipment", equipment,
+                "equipmentGroup", equipmentGroup, "description", description, "savedAt", System.currentTimeMillis());
+        store.savePersonalExercise(row);
+        Exercise exercise = personalEntry(row);
+        personal.put(id, exercise);
+        return exercise;
+    }
+
+    int size() { return bundled.size() + online.size() + personal.size(); }
     Status status() { return status; }
     void observeChanges(Runnable listener) { changed = listener; }
 
@@ -404,7 +432,7 @@ final class ExerciseCatalog {
             String id = row.getString("id");
             String revision = remote ? row.getString("mediaRevision") : "";
             int seconds = remote ? row.getInt("durationSeconds") : 0;
-            if (!ID.matcher(id).matches() || reserved.contains(id) || parsed.containsKey(id)
+            if (!ID.matcher(id).matches() || id.startsWith("custom_") || reserved.contains(id) || parsed.containsKey(id)
                     || (remote && (!REVISION.matcher(revision).matches() || seconds < 1 || seconds > 60))) {
                 throw new JSONException("Invalid exercise id or media revision");
             }
@@ -418,7 +446,7 @@ final class ExerciseCatalog {
             };
             parsed.put(id, new Exercise(id, label(row, "name", 120), label(row, "muscle", 60),
                     equipment, group, label(row, "description", 1500), row.optString("keywords"),
-                    sponsor, revision, seconds));
+                    sponsor, revision, seconds, false));
         }
         return parsed;
     }

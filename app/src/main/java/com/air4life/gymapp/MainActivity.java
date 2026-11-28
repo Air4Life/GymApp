@@ -29,7 +29,7 @@ public final class MainActivity extends Activity {
     static final int DECIMAL = NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL;
     static final int WORDS = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES;
     static final int NOTES = WORDS | InputType.TYPE_TEXT_FLAG_MULTI_LINE;
-    static final String[] TABS = {"Сегодня", "План", "Прогресс", "Тренер"};
+    static final String[] TABS = {"Сегодня", "План", "Прогресс", "Питание", "Тренер"};
 
     Ui ui;
     LocalStore store;
@@ -37,6 +37,7 @@ public final class MainActivity extends Activity {
     TrainingScreens training;
     ProgressScreens progress;
     CoachScreens coach;
+    NutritionScreens nutrition;
     LinearLayout content;
     private LinearLayout root;
     private ScrollView scroll;
@@ -50,7 +51,7 @@ public final class MainActivity extends Activity {
         ui = new Ui(this);
         try {
             store = new LocalStore(this);
-            catalog = new ExerciseCatalog(this);
+            catalog = new ExerciseCatalog(this, store);
         } catch (IOException e) {
             LinearLayout failure = ui.card();
             failure.addView(ui.heading("Не удалось открыть GymApp"));
@@ -60,6 +61,7 @@ public final class MainActivity extends Activity {
         }
         training = new TrainingScreens(this);
         progress = new ProgressScreens(this);
+        nutrition = new NutritionScreens(this);
         coach = new CoachScreens(this);
         selectTab(saved == null ? 0 : saved.getInt("tab", 0));
     }
@@ -82,6 +84,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         if (coach != null) coach.close();
+        if (nutrition != null) nutrition.close();
         if (catalog != null) catalog.close();
         if (training != null) training.flush();
         super.onDestroy();
@@ -93,7 +96,8 @@ public final class MainActivity extends Activity {
             case 0 -> training.today();
             case 1 -> training.plan();
             case 2 -> progress.show();
-            case 3 -> coach.show();
+            case 3 -> nutrition.show();
+            case 4 -> coach.show();
             default -> throw new IllegalArgumentException("tab");
         }
     }

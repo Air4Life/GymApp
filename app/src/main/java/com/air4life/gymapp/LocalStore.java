@@ -188,6 +188,7 @@ final class LocalStore {
             set(section(root, "workouts"), workout.optString("id"), copy(workout));
             if (!editing) root.remove(live ? "active" : "retro");
             section(root, "analysis").remove("workout:" + workout.optString("id"));
+            section(root, "analysis").remove("combined");
         });
     }
 
@@ -195,6 +196,7 @@ final class LocalStore {
         update(root -> {
             section(root, "workouts").remove(id);
             section(root, "analysis").remove("workout:" + id);
+            section(root, "analysis").remove("combined");
         });
     }
 
@@ -206,6 +208,33 @@ final class LocalStore {
     List<JSONObject> workouts() { return ordered("workouts"); }
 
     List<JSONObject> measurements() { return ordered("measurements"); }
+
+    List<JSONObject> personalExercises() { return ordered("personalExercises"); }
+
+    void savePersonalExercise(JSONObject exercise) throws IOException {
+        update(root -> set(section(root, "personalExercises"), exercise.optString("id"), copy(exercise)));
+    }
+
+    List<NutritionEntry> nutrition() {
+        List<NutritionEntry> records = new ArrayList<>();
+        for (JSONObject row : ordered("nutrition")) records.add(NutritionEntry.fromJson(row));
+        records.sort(NutritionEntry.RECENT_FIRST);
+        return records;
+    }
+
+    void saveNutrition(NutritionEntry entry) throws IOException {
+        update(root -> {
+            set(section(root, "nutrition"), entry.id(), entry.toJson());
+            section(root, "analysis").remove("combined");
+        });
+    }
+
+    void deleteNutrition(String id) throws IOException {
+        update(root -> {
+            section(root, "nutrition").remove(id);
+            section(root, "analysis").remove("combined");
+        });
+    }
 
     private List<JSONObject> ordered(String section) {
         JSONObject index = section(state, section);
