@@ -1,0 +1,200 @@
+[
+  {
+    "id": "bench_press",
+    "name": "Жим лёжа",
+    "muscle": "Грудь",
+    "equipment": "Штанга",
+    "provider": "ymove",
+    "description": "Поставь стопы на пол и сведи лопатки. Опусти гриф к нижней части груди, затем выжми его вверх. Для тяжёлых подходов используй страховку.",
+    "source": "https://raw.githubusercontent.com/ymove-app/exercise-api/main/free-videos/barbell-bench-press-122b71.mp4"
+  },
+  {
+    "id": "lat_pulldown",
+    "name": "Тяга верхнего блока",
+    "muscle": "Спина",
+    "equipment": "Блок",
+    "provider": "cc0",
+    "description": "Зафиксируй бёдра под упором. Тяни рукоять к верхней части груди, опуская локти вниз. Верни рукоять плавно.",
+    "source": "https://raw.githubusercontent.com/namnq/workout-free-videos/v2.0.0/media/video/lat-pull-down.mp4"
+  },
+  {
+    "id": "dumbbell_press",
+    "name": "Жим гантелей лёжа",
+    "muscle": "Грудь",
+    "equipment": "Гантели",
+    "provider": "cc0",
+    "description": "Упрись стопами в пол. Опускай гантели по сторонам груди до комфортной глубины, затем выжми их вверх.",
+    "source": "https://raw.githubusercontent.com/namnq/workout-free-videos/v2.0.0/media/video/dumbbell-bench-press.mp4"
+  },
+  {
+    "id": "dumbbell_row",
+    "name": "Тяга гантели в наклоне",
+    "muscle": "Спина",
+    "equipment": "Гантели",
+    "provider": "ymove",
+    "description": "Наклони корпус с нейтральной спиной. Потяни локоть к тазу, оставляя плечи параллельными полу. Повтори на другую сторону.",
+    "source": "https://raw.githubusercontent.com/ymove-app/exercise-api/main/free-videos/single-arm-dumbbell-row-legs-apart.mp4"
+  },
+  {
+    "id": "back_squat",
+    "name": "Присед со штангой",
+    "muscle": "Ноги",
+    "equipment": "Штанга",
+    "provider": "cc0",
+    "description": "Поставь стопы устойчиво. Присядь, направляя колени по линии носков. Встань, сохраняя опору на всю стопу.",
+    "source": "https://raw.githubusercontent.com/namnq/workout-free-videos/v2.0.0/media/video/barbell-back-squat.mp4"
+  },
+  {
+    "id": "leg_press",
+    "name": "Жим ногами",
+    "muscle": "Ноги",
+    "equipment": "Тренажёр",
+    "provider": "cc0",
+    "description": "Прижми спину и таз к сиденью. Опускай платформу, пока таз сохраняет контакт со спинкой. Плавно выжми платформу.",
+    "source": "https://raw.githubusercontent.com/namnq/workout-free-videos/v2.0.0/media/video/leg-press.mp4"
+  },
+  {
+    "id": "deadlift",
+    "name": "Становая тяга",
+    "muscle": "Всё тело",
+    "equipment": "Штанга",
+    "provider": "ymove",
+    "description": "Расположи гриф над серединой стопы. Напряги корпус и встань, ведя гриф близко к ногам. Опусти его, отводя таз назад.",
+    "source": "https://raw.githubusercontent.com/ymove-app/exercise-api/main/free-videos/barbell-deadlift.mp4"
+  },
+  {
+    "id": "leg_curl",
+    "name": "Сгибание ног сидя",
+    "muscle": "Ноги",
+    "equipment": "Тренажёр",
+    "provider": "cc0",
+    "description": "Выставь ось тренажёра по линии колена. Согни ноги, прижимая бёдра к сиденью. Медленно верни валик.",
+    "source": "https://raw.githubusercontent.com/namnq/workout-free-videos/v2.0.0/media/video/seated-leg-curl.mp4"
+  },
+  {
+    "id": "leg_extension",
+    "name": "Разгибание ног",
+    "muscle": "Ноги",
+    "equipment": "Тренажёр",
+    "provider": "ymove",
+    "description": "Совмести ось тренажёра с коленями. Плавно разогни ноги и подконтрольно опусти валик.",
+    "source": "https://raw.githubusercontent.com/ymove-app/exercise-api/main/free-videos/leg-extension.mp4"
+  },
+  {
+    "id": "hip_thrust",
+    "name": "Ягодичный мост со штангой",
+    "muscle": "Ягодицы",
+    "equipment": "Штанга",
+    "provider": "cc0",
+    "description": "Упрись верхом спины в скамью. Подними таз, сохраняя рёбра и таз под контролем. Опусти таз плавно.",
+    "source": "https://raw.githubusercontent.com/namnq/workout-free-videos/v2.0.0/media/video/barbell-hip-thrust.mp4"
+  },
+  {
+    "id": "horizontal_row",
+    "name": "Тяга горизонтального блока",
+    "muscle": "Спина",
+    "equipment": "Блок",
+    "provider": "cc0",
+    "description": "Сохраняй спокойное положение корпуса. Тяни рукоять к животу, затем выпрями руки под контролем.",
+    "source": "https://raw.githubusercontent.com/namnq/workout-free-videos/v2.0.0/media/video/seated-cable-row.mp4"
+  },
+  {
+    "id": "barbell_row",
+    "name": "Тяга штанги в наклоне",
+    "muscle": "Спина",
+    "equipment": "Штанга",
+    "provider": "cc0",
+    "description": "Согни колени и наклони корпус. Подтяни гриф к нижней части живота. Опусти его, удерживая положение спины.",
+    "source": "https://raw.githubusercontent.com/namnq/workout-free-videos/v2.0.0/media/video/bent-over-row.mp4"
+  },
+  {
+    "id": "pull_up",
+    "name": "Подтягивания широким хватом",
+    "muscle": "Спина",
+    "equipment": "Вес тела",
+    "provider": "cc0",
+    "description": "Повисни на перекладине. Поднимись за счёт движения лопаток и локтей. Опускайся плавно.",
+    "source": "https://raw.githubusercontent.com/namnq/workout-free-videos/v2.0.0/media/video/wide-grip-pull-up.mp4"
+  },
+  {
+    "id": "overhead_press",
+    "name": "Жим штанги стоя",
+    "muscle": "Плечи",
+    "equipment": "Штанга",
+    "provider": "cc0",
+    "description": "Удерживай гриф перед верхней частью груди. Напряги корпус, выжми штангу над головой и плавно верни вниз.",
+    "source": "https://raw.githubusercontent.com/namnq/workout-free-videos/v2.0.0/media/video/military-press.mp4"
+  },
+  {
+    "id": "lateral_raise",
+    "name": "Подъём гантелей в стороны",
+    "muscle": "Плечи",
+    "equipment": "Гантели",
+    "provider": "cc0",
+    "description": "Держи локти слегка согнутыми. Подними руки в стороны до уровня плеч и подконтрольно опусти.",
+    "source": "https://raw.githubusercontent.com/namnq/workout-free-videos/v2.0.0/media/video/dumbbell-lateral-raise.mp4"
+  },
+  {
+    "id": "face_pull",
+    "name": "Тяга каната к лицу",
+    "muscle": "Плечи",
+    "equipment": "Блок",
+    "provider": "ymove",
+    "description": "Выставь блок примерно на высоту лица. Тяни канат к лицу, разводя руки. Вернись без рывка.",
+    "source": "https://raw.githubusercontent.com/ymove-app/exercise-api/main/free-videos/cable-rope-face-pull.mp4"
+  },
+  {
+    "id": "barbell_curl",
+    "name": "Сгибание рук со штангой",
+    "muscle": "Руки",
+    "equipment": "Штанга",
+    "provider": "cc0",
+    "description": "Прижми локти к бокам. Согни руки без раскачивания, затем медленно опусти штангу.",
+    "source": "https://raw.githubusercontent.com/namnq/workout-free-videos/v2.0.0/media/video/standing-barbell-curl.mp4"
+  },
+  {
+    "id": "triceps_pushdown",
+    "name": "Разгибание рук на блоке",
+    "muscle": "Руки",
+    "equipment": "Блок",
+    "provider": "ymove",
+    "description": "Зафиксируй локти у корпуса. Разогни руки вниз, затем верни рукоять, сохраняя положение плеч.",
+    "source": "https://raw.githubusercontent.com/ymove-app/exercise-api/main/free-videos/cable-tricep-pushdown.mp4"
+  },
+  {
+    "id": "calf_raise",
+    "name": "Подъём на носки сидя",
+    "muscle": "Ноги",
+    "equipment": "Тренажёр",
+    "provider": "cc0",
+    "description": "Поставь переднюю часть стоп на платформу. Подними пятки, сделай короткую паузу и плавно опусти.",
+    "source": "https://raw.githubusercontent.com/namnq/workout-free-videos/v2.0.0/media/video/seated-calf-raise.mp4"
+  },
+  {
+    "id": "hyperextension",
+    "name": "Гиперэкстензия",
+    "muscle": "Спина",
+    "equipment": "Тренажёр",
+    "provider": "cc0",
+    "description": "Установи упор под тазом. Наклонись в тазобедренных суставах. Поднимись до прямой линии корпуса и ног.",
+    "source": "https://raw.githubusercontent.com/namnq/workout-free-videos/v2.0.0/media/video/hyperextension.mp4"
+  },
+  {
+    "id": "leg_raise",
+    "name": "Подъём ног лёжа",
+    "muscle": "Корпус",
+    "equipment": "Вес тела",
+    "provider": "cc0",
+    "description": "Ляг на спину. Поднимай ноги, удерживая положение поясницы. Опускай ноги до доступной глубины.",
+    "source": "https://raw.githubusercontent.com/namnq/workout-free-videos/v2.0.0/media/video/lying-floor-leg-raise.mp4"
+  },
+  {
+    "id": "goblet_squat",
+    "name": "Гоблет-присед с гантелью",
+    "muscle": "Ноги",
+    "equipment": "Гантели",
+    "provider": "ymove",
+    "description": "Держи гантель перед грудью. Присядь на устойчивых стопах и встань. Направляй колени по линии носков.",
+    "source": "https://raw.githubusercontent.com/ymove-app/exercise-api/main/free-videos/dumbbell-goblet-squat-202e4f.mp4"
+  }
+]

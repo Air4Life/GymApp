@@ -1,0 +1,880 @@
+package com.air4life.gymapp;
+
+import static com.air4life.gymapp.LocalStore.array;
+import static com.air4life.gymapp.LocalStore.copy;
+import static com.air4life.gymapp.LocalStore.json;
+import static com.air4life.gymapp.LocalStore.rows;
+import static com.air4life.gymapp.LocalStore.set;
+import static com.air4life.gymapp.MainActivity.DECIMAL;
+import static com.air4life.gymapp.MainActivity.NOTES;
+import static com.air4life.gymapp.MainActivity.NUMBER;
+import static com.air4life.gymapp.MainActivity.WORDS;
+
+import android.content.res.ColorStateList;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Gravity;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.MediaController;
+import android.widget.TextView;
+import android.widget.VideoView;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.function.Consumer;
+
+final class TrainingScreens {
+    private static final String[] DAYS = {"Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"};
+
+    private final MainActivity app;
+    private final Ui ui;
+    private final LocalStore store;
+    private final ExerciseCatalog catalog;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private LocalDate week = LocalStore.monday(LocalDate.now());
+    private int day = LocalDate.now().getDayOfWeek().getValue() - 1;
+    private Session session;
+    private Session pending;
+    private final Runnable savePending = this::flush;
+
+    TrainingScreens(MainActivity app) {
+        this.app = app;
+        ui = app.ui;
+        store = app.store;
+        catalog = app.catalog;
+    }
+
+    void today() {
+        app.keepScreenOn(false);
+        LocalDate today = LocalDate.now();
+        LinearLayout screen = app.screen("GymApp", "Сегодня", null, true);
+        ui.block(screen, ui.note(MainActivity.capitalize(today.format(
+                DateTimeFormatter.ofPattern("EEEE, d MMMM", MainActivity.RU)))), 3);
+        JSONObject plan = store.plan(today);
+        JSONObject active = store.draft(true);
+        LinearLayout card = ui.card();
+        if (active != null) {
+            card.addView(ui.heading(active.optString("name", "Тренировка")));
+            ui.block(card, ui.note("Тренировка в процессе"), 3);
+            app.action(card, "Продолжить тренировку", Ui.Style.PRIMARY, 14, () -> start(true, null));
+        } else if (plan != null) {
+            card.addView(ui.heading(plan.optString("name")));
+            ui.block(card, ui.note(summary(plan)), 3);
+            app.action(card, "Начать тренировку", Ui.Style.PRIMARY, 14, () -> start(true, plan));
+        } else {
+            card.addView(ui.heading("План на сегодня"));
+            ui.block(card, ui.note("Выбери тренировку, добавь её в план или начни с пустой записи."), 4);
+            app.action(card, "Начать тренировку", Ui.Style.PRIMARY, 14, () -> start(true, null));
+            app.action(card, "Открыть план", Ui.Style.QUIET, 4, () -> {
+                week = LocalStore.monday(today);
+                day = today.getDayOfWeek().getValue() - 1;
+                app.selectTab(1);
+            });
+        }
+        ui.block(screen, card, 20);
+        app.action(screen, store.draft(false) == null ? "Записать прошедшую" : "Продолжить запись прошедшей",
+                Ui.Style.OUTLINE, 12, () -> start(false, null));
+        ui.block(screen, ui.heading("Упражнения"), 22);
+        if (plan != null) {
+            for (JSONObject exercise : rows(array(plan, "exercises"))) {
+                String id = exercise.optString("id");
+                ui.block(screen, ui.item(catalog.name(id), targets(exercise), "›",
+                        () -> exerciseDetail(catalog.get(id), null, this::today)), 7);
+            }
+        }
+        app.action(screen, "Каталог упражнений", Ui.Style.CARD, 8, () -> catalog(null, this::today));
+        List<JSONObject> workouts = store.workouts();
+        if (!workouts.isEmpty()) {
+            JSONObject latest = workouts.get(0);
+            ui.block(screen, ui.heading("Последняя тренировка"), 22);
+            ui.block(screen, ui.item(latest.optString("name"), MainActivity.date(
+                    LocalDate.parse(latest.optString("date"))), "›",
+                    () -> app.progress.workout(latest.optString("id"), this::today)), 8);
+        }
+    }
+
+    void showWeek(LocalDate date) {
+        week = LocalStore.monday(date);
+        day = 0;
+        app.selectTab(1);
+    }
+
+    void plan() {
+        app.keepScreenOn(false);
+        LinearLayout screen = app.screen("", "План недели", null, true);
+        LinearLayout switcher = ui.row();
+        switcher.addView(ui.button("‹", Ui.Style.CARD, () -> {
+            week = week.minusWeeks(1);
+            plan();
+        }), new LinearLayout.LayoutParams(ui.dp(48), -2));
+        ui.weight(switcher, ui.button(weekLabel(week), Ui.Style.CARD,
+                () -> app.datePicker(week, false, selected -> {
+                    week = LocalStore.monday(selected);
+                    day = selected.getDayOfWeek().getValue() - 1;
+                    plan();
+                })), 1, 6);
+        TextView next = ui.button("›", Ui.Style.CARD, () -> {
+            week = week.plusWeeks(1);
+            plan();
+        });
+        LinearLayout.LayoutParams arrow = new LinearLayout.LayoutParams(ui.dp(48), -2);
+        arrow.leftMargin = ui.dp(6);
+        switcher.addView(next, arrow);
+        switcher.getChildAt(0).setContentDescription("Предыдущая неделя");
+        next.setContentDescription("Следующая неделя");
+        ui.block(screen, switcher, 13);
+
+        boolean hasPlans = false;
+        for (int i = 0; i < 7; i++) hasPlans |= store.plan(week.plusDays(i)) != null;
+        if (hasPlans) app.action(screen, "Копировать неделю", Ui.Style.OUTLINE, 10,
+                () -> copyWeek(week, week.plusWeeks(1), false, 4));
+        LinearLayout days = ui.row();
+        for (int i = 0; i < 7; i++) {
+            int selected = i;
+            boolean planned = store.plan(week.plusDays(i)) != null;
+            TextView chip = ui.chip(DAYS[i] + (planned ? "\n•" : ""), i == day, () -> {
+                day = selected;
+                plan();
+            });
+            chip.setContentDescription(MainActivity.date(week.plusDays(i)) + (planned ? ", есть план" : ""));
+            ui.weight(days, chip, 1, i == 0 ? 0 : 4);
+        }
+        ui.block(screen, days, 15);
+        LocalDate selected = week.plusDays(day);
+        JSONObject planned = store.plan(selected);
+        if (planned == null) {
+            LinearLayout empty = ui.card();
+            empty.addView(ui.heading("Свободный день"));
+            app.action(empty, "Добавить тренировку", Ui.Style.PRIMARY, 10,
+                    () -> planEditor(selected, json("name", "", "exercises", new JSONArray()), false));
+            ui.block(screen, empty, 18);
+        } else {
+            LinearLayout card = ui.card();
+            card.addView(ui.heading(planned.optString("name")));
+            ui.block(card, ui.note(summary(planned)), 2);
+            for (JSONObject entry : rows(array(planned, "exercises"))) {
+                ui.block(card, ui.item(catalog.name(entry.optString("id")), targets(entry), "›",
+                        () -> exerciseDetail(catalog.get(entry.optString("id")), null, this::plan)), 5);
+            }
+            app.action(card, "Редактировать тренировку", Ui.Style.OUTLINE, 11,
+                    () -> planEditor(selected, planned, true));
+            ui.block(screen, card, 17);
+        }
+        app.action(screen, "Создать с ChatGPT", Ui.Style.CARD, 12,
+                () -> app.coach.form(week, this::plan));
+    }
+
+    private void copyWeek(LocalDate source, LocalDate destination, boolean multiple, int count) {
+        LinearLayout screen = app.screen("", "Копировать неделю", this::plan, false);
+        LinearLayout card = ui.card();
+        card.addView(ui.note("Исходная неделя"));
+        ui.block(card, ui.heading(weekLabel(source)), 3);
+        ui.block(screen, card, 17);
+        ui.block(screen, ui.heading("Куда скопировать"), 20);
+        LinearLayout mode = ui.row();
+        ui.weight(mode, ui.chip("На одну неделю", !multiple, () -> copyWeek(source, destination, false, count)), 1, 0);
+        ui.weight(mode, ui.chip("На несколько", multiple, () -> copyWeek(source, destination, true, count)), 1, 6);
+        ui.block(screen, mode, 10);
+        ui.block(screen, ui.note("С какой недели"), 15);
+        app.action(screen, weekLabel(destination), Ui.Style.CARD, 4,
+                () -> app.datePicker(destination, false, chosen ->
+                        copyWeek(source, LocalStore.monday(chosen), multiple, count)));
+        int weeks = multiple ? count : 1;
+        if (multiple) {
+            ui.block(screen, ui.note("Сколько недель"), 12);
+            app.action(screen, String.valueOf(count), Ui.Style.CARD, 4,
+                    () -> numberDialog("Сколько недель", count, 1, 52,
+                            amount -> copyWeek(source, destination, true, amount)));
+        }
+        ui.block(screen, ui.text(MainActivity.date(destination) + " — "
+                + MainActivity.date(destination.plusWeeks(weeks).minusDays(1)), 19, Ui.TEXT, true), 18);
+        ui.block(screen, ui.note("Занятые дни сохранятся."), 7);
+        app.footer("Скопировать план", () -> {
+            try {
+                LocalStore.CopyResult result = store.copyWeek(source, destination, weeks);
+                week = destination;
+                plan();
+                app.message("Добавлено тренировок: " + result.added() + ". Занятых дней: " + result.occupied() + ".");
+            } catch (IOException e) {
+                app.alert("Не удалось скопировать", "Проверь свободное место и попробуй ещё раз.");
+            }
+        });
+    }
+
+    private void planEditor(LocalDate date, JSONObject plan, boolean exists) {
+        LinearLayout screen = app.screen(MainActivity.dateYear(date), "Тренировка", () ->
+                app.confirm("Выйти из редактора?", "Изменения в плане ещё не сохранены.",
+                        "Выйти", this::plan), false);
+        EditText name = ui.edit(plan.optString("name"), "Название", WORDS, 80);
+        ui.block(screen, name, 13);
+        ui.watch(name, value -> set(plan, "name", value));
+        JSONArray items = array(plan, "exercises");
+        for (int i = 0; i < items.length(); i++) {
+            int index = i;
+            JSONObject item = items.optJSONObject(i);
+            LinearLayout card = ui.card();
+            card.addView(ui.heading(catalog.name(item.optString("id"))));
+            ui.block(card, ui.note(targets(item)), 3);
+            LinearLayout controls = ui.row();
+            ui.weight(controls, ui.button("Настроить", Ui.Style.CARD,
+                    () -> targetEditor(item, () -> planEditor(date, plan, exists))), 2, 0);
+            if (index > 0) ui.weight(controls, ui.button("↑", Ui.Style.CARD, () -> {
+                List<JSONObject> order = rows(items);
+                java.util.Collections.swap(order, index, index - 1);
+                set(plan, "exercises", new JSONArray(order));
+                planEditor(date, plan, exists);
+            }), 1, 5);
+            ui.weight(controls, ui.button("Удалить", Ui.Style.QUIET, () -> {
+                items.remove(index);
+                planEditor(date, plan, exists);
+            }), 1.5f, 5);
+            ui.block(card, controls, 9);
+            ui.block(screen, card, 10);
+        }
+        app.action(screen, "Добавить упражнение", Ui.Style.CARD, 12,
+                () -> catalog(exercise -> {
+                    JSONObject item = json("id", exercise.id(), "sets", 3, "reps", 8, "rest", 90);
+                    items.put(item);
+                    set(plan, "exercises", items);
+                    planEditor(date, plan, exists);
+                }, () -> planEditor(date, plan, exists)));
+        if (exists) app.action(screen, "Удалить тренировку из плана", Ui.Style.QUIET, 8,
+                () -> app.confirm("Удалить тренировку из плана?", MainActivity.dateYear(date),
+                        "Удалить", () -> { if (app.save(() -> store.deletePlan(date))) plan(); }));
+        app.footer("Сохранить план", () -> {
+            String title = MainActivity.value(name);
+            if (title.isEmpty() || items.length() == 0) {
+                app.message("Укажи название и добавь хотя бы одно упражнение.");
+                return;
+            }
+            set(plan, "name", title);
+            app.hideKeyboard();
+            if (app.save(() -> store.savePlan(date, plan))) plan();
+        });
+    }
+
+    private void targetEditor(JSONObject item, Runnable complete) {
+        LinearLayout body = ui.column();
+        body.setPadding(ui.dp(20), ui.dp(8), ui.dp(20), 0);
+        EditText sets = labeled(body, "Подходы", item.optString("sets", "3"), NUMBER, 2);
+        EditText reps = labeled(body, "Повторы", item.optString("reps", "8"), NUMBER, 3);
+        EditText weight = labeled(body, "Вес, кг (если задан)", item.optString("weight"), DECIMAL, 8);
+        EditText rest = labeled(body, "Отдых, сек", item.optString("rest", "90"), NUMBER, 3);
+        android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(app)
+                .setTitle(catalog.name(item.optString("id"))).setView(body)
+                .setNegativeButton("Отмена", null).setPositiveButton("Готово", null).create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(-1).setOnClickListener(view -> {
+            Integer s = MainActivity.integer(MainActivity.value(sets));
+            Integer r = MainActivity.integer(MainActivity.value(reps));
+            Integer seconds = MainActivity.integer(MainActivity.value(rest));
+            String kg = MainActivity.value(weight);
+            Double w = MainActivity.number(kg);
+            if (s == null || s < 1 || s > 30 || r == null || r < 1 || r > 300 || seconds == null
+                    || seconds < 0 || seconds > 600 || (!kg.isEmpty() && (w == null || w < 0 || w > 1000))) {
+                app.message("Подходы 1–30, повторы 1–300, вес 0–1000 кг, отдых 0–600 сек.");
+                return;
+            }
+            set(item, "sets", s);
+            set(item, "reps", r);
+            set(item, "rest", seconds);
+            set(item, "weight", w);
+            dialog.dismiss();
+            complete.run();
+        }));
+        dialog.show();
+    }
+
+    private EditText labeled(LinearLayout parent, String label, String value, int type, int limit) {
+        ui.block(parent, ui.note(label), 8);
+        EditText entry = ui.edit(value, label, type, limit);
+        ui.block(parent, entry, 3);
+        return entry;
+    }
+
+    private void numberDialog(String label, int initial, int min, int max, Consumer<Integer> result) {
+        LinearLayout body = ui.column();
+        body.setPadding(ui.dp(22), 0, ui.dp(22), 0);
+        EditText input = ui.edit(String.valueOf(initial), label, NUMBER, 3);
+        ui.block(body, input, 10);
+        android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(app).setTitle(label)
+                .setView(body).setNegativeButton("Отмена", null).setPositiveButton("Готово", null).create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(-1).setOnClickListener(view -> {
+            Integer value = MainActivity.integer(MainActivity.value(input));
+            if (value == null || value < min || value > max) input.setError("От " + min + " до " + max);
+            else {
+                dialog.dismiss();
+                result.accept(value);
+            }
+        }));
+        dialog.show();
+    }
+
+    private void catalog(Consumer<ExerciseCatalog.Exercise> select, Runnable back) {
+        app.keepScreenOn(false);
+        LinearLayout screen = app.screen("", "Каталог упражнений", back, false);
+        EditText search = ui.edit("", "Поиск упражнения", WORDS, 80);
+        ui.block(screen, search, 14);
+        LinkedHashSet<String> groups = new LinkedHashSet<>();
+        for (ExerciseCatalog.Exercise exercise : catalog.all()) groups.add(exercise.muscle());
+        List<String> filters = new ArrayList<>(groups);
+        filters.add(0, "Все мышцы");
+        String[] muscle = {""};
+        TextView filter = ui.button("Все мышцы  ▾", Ui.Style.OUTLINE, () -> {});
+        ui.block(screen, filter, 8);
+        LinearLayout results = ui.column();
+        ui.block(screen, results, 12);
+        Runnable refresh = () -> {
+            results.removeAllViews();
+            List<ExerciseCatalog.Exercise> found = catalog.search(MainActivity.value(search), muscle[0]);
+            for (ExerciseCatalog.Exercise exercise : found) {
+                ui.block(results, ui.item(exercise.name(), exercise.details(), "›", () -> {
+                    app.hideKeyboard();
+                    exerciseDetail(exercise, select, () -> catalog(select, back));
+                }), 5);
+            }
+            if (found.isEmpty()) results.addView(ui.note("Упражнения не найдены."));
+        };
+        filter.setOnClickListener(v -> app.choices("Группа мышц", filters.toArray(new String[0]), choice -> {
+            muscle[0] = choice == 0 ? "" : filters.get(choice);
+            filter.setText(app.getString(R.string.dropdown, filters.get(choice)));
+            refresh.run();
+        }));
+        ui.watch(search, query -> refresh.run());
+        refresh.run();
+    }
+
+    private void exerciseDetail(ExerciseCatalog.Exercise exercise, Consumer<ExerciseCatalog.Exercise> select,
+                                Runnable back) {
+        if (exercise == null) {
+            app.alert("Упражнение недоступно", "Этой записи нет в каталоге.");
+            return;
+        }
+        LinearLayout screen = app.screen("Упражнение", exercise.name(), back, false);
+        ui.block(screen, ui.note(exercise.details()), 4);
+        FrameLayout preview = new FrameLayout(app);
+        preview.setBackground(ui.background(Ui.SURFACE, 18, 0));
+        preview.setClipToOutline(true);
+        ImageView image = new ImageView(app);
+        image.setImageDrawable(catalog.preview(exercise));
+        image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        preview.addView(image, new FrameLayout.LayoutParams(-1, -1));
+        TextView play = ui.button("▶", Ui.Style.PRIMARY, () -> video(exercise,
+                () -> exerciseDetail(exercise, select, back)));
+        play.setContentDescription("Смотреть технику упражнения");
+        preview.addView(play, new FrameLayout.LayoutParams(ui.dp(54), ui.dp(54), Gravity.CENTER));
+        TextView duration = ui.note(catalog.duration(exercise));
+        duration.setTextColor(Ui.TEXT);
+        duration.setPadding(ui.dp(8), ui.dp(4), ui.dp(8), ui.dp(4));
+        duration.setBackground(ui.background(Ui.BACKGROUND, 8, 0));
+        FrameLayout.LayoutParams badge = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
+        badge.setMargins(0, 0, ui.dp(8), ui.dp(8));
+        preview.addView(duration, badge);
+        LinearLayout.LayoutParams box = new LinearLayout.LayoutParams(-1, ui.dp(222));
+        box.topMargin = ui.dp(15);
+        screen.addView(preview, box);
+        ui.block(screen, ui.heading("Техника"), 18);
+        ui.block(screen, ui.text(exercise.description(), 16, Ui.TEXT, false), 7);
+        ui.block(screen, ui.note("Видео: " + exercise.sponsor()), 12);
+        if (select != null) app.footer("Добавить упражнение", () -> select.accept(exercise));
+    }
+
+    private void video(ExerciseCatalog.Exercise exercise, Runnable back) {
+        File cached = new File(app.getCacheDir(), exercise.id() + ".mp4");
+        try {
+            if (!cached.exists()) {
+                try (InputStream input = app.getAssets().open(exercise.media())) {
+                    Files.copy(input, cached.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                } catch (IOException e) {
+                    cached.delete();
+                    throw e;
+                }
+            }
+        } catch (IOException e) {
+            app.alert("Видео недоступно", "Не удалось открыть ролик.");
+            return;
+        }
+        VideoView player = new VideoView(app);
+        LinearLayout screen = app.screen(exercise.name(), "", () -> {
+            player.stopPlayback();
+            back.run();
+        }, false);
+        FrameLayout frame = new FrameLayout(app);
+        frame.setBackgroundColor(Ui.SURFACE);
+        frame.addView(player, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+        screen.addView(frame, new LinearLayout.LayoutParams(-1, ui.dp(440)));
+        MediaController controller = new MediaController(app);
+        player.setMediaController(controller);
+        player.setVideoURI(Uri.fromFile(cached));
+        player.setOnErrorListener((video, what, extra) -> {
+            app.alert("Не удалось запустить видео", "Открой упражнение и попробуй ещё раз.");
+            return true;
+        });
+        player.start();
+    }
+
+    private void start(boolean live, JSONObject plan) {
+        flush();
+        JSONObject draft = store.draft(live);
+        if (draft == null) {
+            draft = json("id", LocalStore.newId(), "name", "Тренировка", "date", LocalDate.now().toString(),
+                    "startedAt", System.currentTimeMillis(), "exercises", new JSONArray(), "index", 0);
+        }
+        session = new Session(live, false, draft, this::today);
+        if (plan != null && array(draft, "exercises").length() == 0) useTemplate(session, plan);
+        if (!persist(session)) return;
+        sessionScreen();
+    }
+
+    void editCompleted(JSONObject value, Runnable back) {
+        flush();
+        session = new Session(false, true, copy(value), back);
+        sessionScreen();
+    }
+
+    private void useTemplate(Session current, JSONObject template) {
+        set(current.data, "name", template.optString("name", "Тренировка"));
+        JSONArray exercises = new JSONArray();
+        for (JSONObject row : rows(array(template, "exercises"))) {
+            exercises.put(movement(current, row.optString("id"), row));
+        }
+        set(current.data, "exercises", exercises);
+        set(current.data, "index", 0);
+        queue(current);
+    }
+
+    private JSONObject movement(Session current, String id, JSONObject plan) {
+        JSONArray sets = new JSONArray();
+        int count = plan == null ? 1 : Math.max(1, Math.min(30, plan.optInt("sets", 3)));
+        JSONObject previous = store.previous(id, current.date(), current.data.optString("id"));
+        String weight = "";
+        String reps = "";
+        if (current.live) {
+            weight = plan != null && plan.has("weight") ? MainActivity.decimal(plan.optDouble("weight"))
+                    : previous != null ? previous.optString("weight") : "0";
+            reps = plan != null ? plan.optString("reps", "8")
+                    : previous != null ? previous.optString("reps") : "";
+        }
+
+        for (int set = 0; set < count; set++) sets.put(json("weight", weight, "reps", reps, "done", false));
+        return json("id", id, "sets", sets, "rest", plan == null ? 90 : plan.optInt("rest", 90));
+    }
+
+    private void sessionScreen() {
+        Session current = session;
+        app.keepScreenOn(current.live);
+        LinearLayout screen = app.screen(current.live ? "Тренировка" : "",
+                current.live ? "" : "Запись тренировки", () -> leave(current), false);
+        JSONArray exercises = array(current.data, "exercises");
+        int index = Math.min(current.data.optInt("index"), Math.max(0, exercises.length() - 1));
+
+        if (!current.live) {
+            app.action(screen, MainActivity.dateYear(current.date()) + "  ▾", Ui.Style.CARD, 11,
+                    () -> app.datePicker(current.date(), true, date -> {
+                        set(current.data, "date", date.toString());
+                        queue(current);
+                        sessionScreen();
+                    }));
+        }
+        if (!current.live || exercises.length() == 0) {
+            EditText title = ui.edit(current.data.optString("name"), "Название", WORDS, 80);
+            ui.block(screen, title, 9);
+            ui.watch(title, name -> {
+                set(current.data, "name", name);
+                queue(current);
+            });
+            if (!current.editing && !store.templates().isEmpty()) {
+                app.action(screen, "Выбрать из плана", Ui.Style.OUTLINE, 8, () -> chooseTemplate(current));
+            }
+        }
+
+        if (current.live && exercises.length() > 0) {
+            JSONObject row = exercises.optJSONObject(index);
+            screen.addView(ui.title(catalog.name(row.optString("id"))));
+            ui.block(screen, ui.note((index + 1) + " из " + exercises.length() + " упражнений"), 2);
+            JSONObject previous = store.previous(row.optString("id"), current.date(), current.data.optString("id"));
+            if (previous != null) ui.block(screen, ui.item("В прошлый раз",
+                    MainActivity.decimal(previous.optDouble("weight")) + " кг × " + previous.optInt("reps"), "", null), 9);
+            movementCard(screen, current, row, index, true);
+            timer(screen, current);
+            LinearLayout navigation = ui.row();
+            if (index > 0) ui.weight(navigation, ui.button("Предыдущее", Ui.Style.CARD,
+                    () -> jump(current, index - 1)), 1, 0);
+            ui.weight(navigation, ui.button("Все упражнения", Ui.Style.OUTLINE,
+                    () -> jumpMenu(current)), 1, index > 0 ? 6 : 0);
+            ui.block(screen, navigation, 10);
+        } else {
+            for (int i = 0; i < exercises.length(); i++) {
+                movementCard(screen, current, exercises.optJSONObject(i), i, false);
+            }
+        }
+        app.action(screen, "Добавить упражнение", Ui.Style.CARD, 10, () ->
+                catalog(exercise -> {
+                    exercises.put(movement(current, exercise.id(), null));
+                    set(current.data, "exercises", exercises);
+                    if (current.live) set(current.data, "index", exercises.length() - 1);
+                    queue(current);
+                    sessionScreen();
+                }, this::sessionScreen));
+        EditText comment = ui.edit(current.data.optString("comment"), "Комментарий к тренировке", NOTES, 1500);
+        ui.block(screen, comment, 10);
+        ui.watch(comment, value -> {
+            set(current.data, "comment", value);
+            queue(current);
+        });
+        if (!current.live) {
+            EditText duration = labeled(screen, "Длительность, мин (необязательно)", current.data.optString("minutes"),
+                    NUMBER, 3);
+            ui.watch(duration, value -> {
+                set(current.data, "minutes", value);
+                queue(current);
+            });
+        }
+        if (!current.editing) app.action(screen, "Меню тренировки", Ui.Style.QUIET, 6,
+                () -> sessionMenu(current));
+        if (current.live && index + 1 < exercises.length()) {
+            app.footer("Следующее упражнение", () -> jump(current, index + 1));
+        } else {
+            app.footer(current.live ? "Завершить тренировку" : "Сохранить тренировку",
+                    () -> finish(current, false));
+        }
+    }
+
+    private void movementCard(LinearLayout parent, Session current, JSONObject exercise, int index, boolean live) {
+        LinearLayout card = ui.card();
+        LinearLayout header = ui.row();
+        ui.weight(header, ui.text(live ? "Подходы" : catalog.name(exercise.optString("id")), 17, Ui.TEXT, true), 1, 0);
+        header.addView(ui.button("Техника", Ui.Style.QUIET,
+                () -> exerciseDetail(catalog.get(exercise.optString("id")), null, this::sessionScreen)));
+        card.addView(header);
+        LinearLayout columns = ui.row();
+        ui.weight(columns, ui.note("№"), 0.52f, 0);
+        ui.weight(columns, ui.note("Кг"), 1, 3);
+        ui.weight(columns, ui.note("Повторы"), 1.1f, 4);
+        ui.weight(columns, ui.note(live ? "Готово" : "Убрать"), 0.73f, 3);
+        ui.block(card, columns, 3);
+        JSONArray sets = array(exercise, "sets");
+        for (int i = 0; i < sets.length(); i++) {
+            int position = i;
+            JSONObject setData = sets.optJSONObject(i);
+            LinearLayout line = ui.row();
+            ui.weight(line, ui.text(String.valueOf(i + 1), 17, Ui.TEXT, true), 0.52f, 0);
+            EditText weight = ui.edit(setData.optString("weight"), "Кг", DECIMAL, 8);
+            EditText reps = ui.edit(setData.optString("reps"), "Повторы", NUMBER, 3);
+            weight.setTextSize(16);
+            reps.setTextSize(16);
+            ui.weight(line, weight, 1, 3);
+            ui.weight(line, reps, 1.1f, 4);
+            ui.watch(weight, value -> { set(setData, "weight", value); queue(current); });
+            ui.watch(reps, value -> { set(setData, "reps", value); queue(current); });
+            if (live) {
+                CheckBox complete = new CheckBox(app);
+                complete.setButtonTintList(new ColorStateList(
+                        new int[][] {{android.R.attr.state_checked}, {}}, new int[] {Ui.LIME, Ui.MUTED}));
+                complete.setMinHeight(ui.dp(48));
+                complete.setContentDescription("Подход " + (i + 1) + " выполнен");
+                complete.setChecked(setData.optBoolean("done"));
+                complete.setOnCheckedChangeListener((view, checked) -> {
+                    if (checked && !validSet(setData)) {
+                        complete.setChecked(false);
+                        app.message("Укажи вес от 0 до 1000 кг и повторы от 1 до 300.");
+                        return;
+                    }
+                    set(setData, "done", checked);
+                    if (checked) {
+                        set(current.data, "restEnds", System.currentTimeMillis()
+                                + exercise.optInt("rest", 90) * 1000L);
+                        current.data.remove("restPaused");
+                    }
+                    queue(current);
+                });
+                ui.weight(line, complete, 0.73f, 3);
+            } else {
+                TextView remove = ui.button("×", Ui.Style.QUIET, () -> {
+                    sets.remove(position);
+                    queue(current);
+                    sessionScreen();
+                });
+                remove.setContentDescription("Удалить подход " + (i + 1));
+                ui.weight(line, remove, 0.73f, 3);
+            }
+            ui.block(card, line, 5);
+        }
+        app.action(card, "Добавить подход", Ui.Style.CARD, 10, () -> {
+            if (sets.length() >= 30) {
+                app.message("Можно сохранить до 30 подходов на упражнение.");
+                return;
+            }
+            JSONObject last = sets.optJSONObject(sets.length() - 1);
+            sets.put(json("weight", last == null ? "" : last.optString("weight"),
+                    "reps", live && last != null ? last.optString("reps") : "", "done", false));
+            set(exercise, "sets", sets);
+            queue(current);
+            sessionScreen();
+        });
+        app.action(card, exercise.optString("comment").isEmpty() ? "Комментарий к упражнению" : "Изменить комментарий",
+                Ui.Style.QUIET, 3, () -> exerciseNote(current, exercise));
+        if (!live) app.action(card, "Убрать упражнение", Ui.Style.QUIET, 2, () ->
+                app.confirm("Убрать упражнение?", catalog.name(exercise.optString("id")), "Убрать", () -> {
+                    array(current.data, "exercises").remove(index);
+                    queue(current);
+                    sessionScreen();
+                }));
+        ui.block(parent, card, 11);
+    }
+
+    private void exerciseNote(Session current, JSONObject exercise) {
+        LinearLayout fields = ui.column();
+        fields.setPadding(ui.dp(18), 0, ui.dp(18), 0);
+        EditText comment = labeled(fields, "Комментарий", exercise.optString("comment"), NOTES, 800);
+        EditText rir = labeled(fields, "Повторения в запасе, 0–10 (необязательно)", exercise.optString("rir"), NUMBER, 2);
+        android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(app)
+                .setTitle(catalog.name(exercise.optString("id"))).setView(fields)
+                .setNegativeButton("Отмена", null).setPositiveButton("Готово", null).create();
+        dialog.setOnShowListener(d -> dialog.getButton(-1).setOnClickListener(view -> {
+            String value = MainActivity.value(rir);
+            Integer reps = MainActivity.integer(value);
+            if (!value.isEmpty() && (reps == null || reps < 0 || reps > 10)) {
+                rir.setError("От 0 до 10");
+                return;
+            }
+            set(exercise, "rir", reps);
+            set(exercise, "comment", MainActivity.value(comment));
+            queue(current);
+            dialog.dismiss();
+            sessionScreen();
+        }));
+        dialog.show();
+    }
+
+    private void timer(LinearLayout parent, Session current) {
+        LinearLayout card = ui.card();
+        LinearLayout line = ui.row();
+        LinearLayout time = ui.column();
+        time.addView(ui.note("Отдых"));
+        TextView clock = ui.text("", 31, Ui.LIME, true);
+        time.addView(clock);
+        ui.weight(line, time, 1, 0);
+        TextView control = ui.button("Пауза", Ui.Style.CARD, () -> {
+            if (current.data.has("restPaused")) {
+                set(current.data, "restEnds", System.currentTimeMillis() + current.data.optLong("restPaused"));
+                current.data.remove("restPaused");
+            } else if (current.data.optLong("restEnds") > System.currentTimeMillis()) {
+                set(current.data, "restPaused", current.data.optLong("restEnds") - System.currentTimeMillis());
+                current.data.remove("restEnds");
+            } else {
+                int index = current.data.optInt("index");
+                JSONObject move = array(current.data, "exercises").optJSONObject(index);
+                set(current.data, "restEnds", System.currentTimeMillis() + move.optInt("rest", 90) * 1000L);
+            }
+            queue(current);
+        });
+        line.addView(control);
+        card.addView(line);
+        ui.block(parent, card, 10);
+        Runnable tick = new Runnable() {
+            @Override public void run() {
+                if (!card.isAttachedToWindow()) return;
+                boolean paused = current.data.has("restPaused");
+                long millis = paused ? current.data.optLong("restPaused")
+                        : Math.max(0, current.data.optLong("restEnds") - System.currentTimeMillis());
+                long seconds = (millis + 999) / 1000;
+                String text = String.format(Locale.ROOT, "%02d:%02d", seconds / 60, seconds % 60);
+                if (!text.contentEquals(clock.getText())) clock.setText(text);
+                String label = paused ? "Продолжить" : seconds > 0 ? "Пауза" : "Старт";
+                if (!label.contentEquals(control.getText())) control.setText(label);
+                handler.postDelayed(this, 250);
+            }
+        };
+        card.post(tick);
+    }
+
+    private void chooseTemplate(Session current) {
+        List<JSONObject> templates = store.templates();
+        app.choices("Тренировка из плана", templates.stream().map(value -> value.optString("name"))
+                .toArray(String[]::new), selected -> {
+            Runnable apply = () -> {
+                useTemplate(current, templates.get(selected));
+                sessionScreen();
+            };
+            if (array(current.data, "exercises").length() > 0) app.confirm("Заменить упражнения?",
+                    "Упражнения и введённые подходы в этой записи будут заменены шаблоном.", "Заменить", apply);
+            else apply.run();
+        });
+    }
+
+    private void jumpMenu(Session current) {
+        List<JSONObject> moves = rows(array(current.data, "exercises"));
+        app.choices("Упражнения",
+                moves.stream().map(value -> catalog.name(value.optString("id"))).toArray(String[]::new),
+                index -> jump(current, index));
+    }
+
+    private void jump(Session current, int index) {
+        set(current.data, "index", index);
+        queue(current);
+        sessionScreen();
+    }
+
+    private void sessionMenu(Session current) {
+        if (current.live) {
+            app.choices("Тренировка", new String[] {"Завершить тренировку", "Сохранить и выйти", "Удалить черновик"},
+                    index -> {
+                        if (index == 0) finish(current, false);
+                        if (index == 1) leave(current);
+                        if (index == 2) discard(current);
+                    });
+        } else {
+            app.choices("Запись тренировки", new String[] {"Сохранить черновик и выйти", "Удалить черновик"},
+                    index -> { if (index == 0) leave(current); else discard(current); });
+        }
+    }
+
+    private void leave(Session current) {
+        if (current.editing) {
+            app.confirm("Выйти из редактора?", "Изменения в тренировке ещё не сохранены.",
+                    "Выйти", current.back);
+            return;
+        }
+        flush();
+        app.hideKeyboard();
+        app.keepScreenOn(false);
+        current.back.run();
+    }
+
+    private void discard(Session current) {
+        app.confirm("Удалить черновик?", "Введённые подходы будут удалены.", "Удалить", () -> {
+            handler.removeCallbacks(savePending);
+            pending = null;
+            if (app.save(() -> store.saveDraft(current.live, null))) {
+                app.keepScreenOn(false);
+                current.back.run();
+            }
+        });
+    }
+
+    private void finish(Session current, boolean confirmed) {
+        JSONArray performed = new JSONArray();
+        int unchecked = 0;
+        for (JSONObject exercise : rows(array(current.data, "exercises"))) {
+            JSONArray sets = new JSONArray();
+            for (JSONObject value : rows(array(exercise, "sets"))) {
+                if (current.live && !value.optBoolean("done")) {
+                    unchecked++;
+                    continue;
+                }
+                if (value.optString("weight").trim().isEmpty() && value.optString("reps").trim().isEmpty()) continue;
+                if (!validSet(value)) {
+                    app.alert("Проверь подходы", catalog.name(exercise.optString("id"))
+                            + ". Укажи вес от 0 до 1000 кг и число повторов от 1 до 300.");
+                    return;
+                }
+                sets.put(json("weight", MainActivity.number(value.optString("weight")),
+                        "reps", MainActivity.integer(value.optString("reps")), "done", true));
+            }
+            if (sets.length() > 0) {
+                JSONObject saved = copy(exercise);
+                set(saved, "sets", sets);
+                performed.put(saved);
+            }
+        }
+        if (performed.length() == 0) {
+            app.message(current.live ? "Отметь хотя бы один выполненный подход." : "Запиши хотя бы один подход.");
+            return;
+        }
+        if (unchecked > 0 && !confirmed) {
+            app.confirm("Завершить тренировку?", "В историю попадут отмеченные подходы. Пропущено: " + unchecked + ".",
+                    "Завершить", () -> finish(current, true));
+            return;
+        }
+        String name = current.data.optString("name").trim();
+        if (name.isEmpty()) {
+            app.message("Введи название тренировки.");
+            return;
+        }
+        String duration = current.data.optString("minutes");
+        Integer manual = MainActivity.integer(duration);
+        if (!current.live && !duration.trim().isEmpty() && (manual == null || manual < 0 || manual > 999)) {
+            app.message("Укажи длительность от 0 до 999 минут.");
+            return;
+        }
+        int minutes = current.live
+                ? (int) Math.min(999, Math.max(0, (System.currentTimeMillis()
+                    - current.data.optLong("startedAt", System.currentTimeMillis())) / 60_000))
+                : manual == null ? 0 : manual;
+        String id = current.data.optString("id");
+        JSONObject workout = json("id", id, "date", current.date().toString(), "name", name,
+                "minutes", minutes, "savedAt", System.currentTimeMillis(),
+                "comment", current.data.optString("comment").trim(), "exercises", performed);
+        if (app.save(() -> store.finish(workout, current.live, current.editing))) {
+            handler.removeCallbacks(savePending);
+            pending = null;
+            app.hideKeyboard();
+            app.keepScreenOn(false);
+            if (current.editing) current.back.run();
+            else app.progress.workout(id, current.back, "Тренировка сохранена");
+        }
+    }
+
+    private static boolean validSet(JSONObject value) {
+        Double weight = MainActivity.number(value.optString("weight"));
+        Integer reps = MainActivity.integer(value.optString("reps"));
+        return weight != null && weight >= 0 && weight <= 1000 && reps != null && reps >= 1 && reps <= 300;
+    }
+
+    private void queue(Session value) {
+        if (value.editing) return;
+        pending = value;
+        handler.removeCallbacks(savePending);
+        handler.postDelayed(savePending, 330);
+    }
+
+    void flush() {
+        handler.removeCallbacks(savePending);
+        if (pending == null) return;
+        Session value = pending;
+        pending = null;
+        persist(value);
+    }
+
+    private boolean persist(Session value) {
+        return app.save(() -> store.saveDraft(value.live, value.data));
+    }
+
+    private static String weekLabel(LocalDate start) {
+        LocalDate end = start.plusDays(6);
+        String first = start.getMonth().equals(end.getMonth()) ? String.valueOf(start.getDayOfMonth())
+                : MainActivity.date(start);
+        return first + "–" + MainActivity.date(end);
+    }
+
+    private static String summary(JSONObject plan) {
+        return array(plan, "exercises").length() + " упр."
+                + (plan.optInt("minutes") > 0 ? " · " + plan.optInt("minutes") + " мин" : "");
+    }
+
+    private static String targets(JSONObject planned) {
+        String label = planned.optInt("sets", 3) + " × " + planned.optInt("reps", 8);
+        return planned.has("weight") ? label + " · " + MainActivity.decimal(planned.optDouble("weight")) + " кг" : label;
+    }
+
+    private record Session(boolean live, boolean editing, JSONObject data, Runnable back) {
+        LocalDate date() { return LocalDate.parse(data.optString("date")); }
+    }
+}
