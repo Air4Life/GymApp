@@ -349,7 +349,7 @@ final class TrainingScreens {
         TextView status = ui.note("");
         ui.weight(statusLine, status, 1, 0);
         TextView sync = ui.button("↻", Ui.Style.QUIET, () -> {
-            if (!catalog.hasInternet()) app.message("Для обновления каталога нужен интернет.");
+            if (!catalog.hasConnection()) app.message("Для обновления каталога нужен интернет.");
             else catalog.refresh(true);
         });
         sync.setContentDescription("Обновить каталог");
@@ -454,7 +454,7 @@ final class TrainingScreens {
     }
 
     private void video(ExerciseCatalog.Exercise exercise, Runnable back) {
-        if (!catalog.offlineVideo(exercise) && !catalog.hasInternet()) {
+        if (!catalog.offlineVideo(exercise) && !catalog.hasConnection()) {
             app.alert("Видео ещё не загружено", "Подключись к интернету, чтобы посмотреть ролик.");
             return;
         }

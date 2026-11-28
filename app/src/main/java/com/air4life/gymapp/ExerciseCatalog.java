@@ -179,7 +179,7 @@ final class ExerciseCatalog {
 
     private void connectionChanged() {
         if (!observing) return;
-        if (!hasInternet()) {
+        if (!hasConnection()) {
             changeStatus(Status.OFFLINE);
             return;
         }
@@ -189,7 +189,7 @@ final class ExerciseCatalog {
 
     void refresh(boolean force) {
         if (closed || refreshing) return;
-        if (!hasInternet()) {
+        if (!hasConnection()) {
             changeStatus(Status.OFFLINE);
             return;
         }
@@ -218,13 +218,13 @@ final class ExerciseCatalog {
                     refreshing = false;
                     online = result;
                     lastRefresh = System.currentTimeMillis();
-                    status = hasInternet() ? Status.READY : Status.OFFLINE;
+                    status = hasConnection() ? Status.READY : Status.OFFLINE;
                     changed.run();
                 });
             } catch (IOException error) {
                 publish(() -> {
                     refreshing = false;
-                    changeStatus(hasInternet() ? Status.UNAVAILABLE : Status.OFFLINE);
+                    changeStatus(hasConnection() ? Status.UNAVAILABLE : Status.OFFLINE);
                 });
             }
         });
@@ -234,10 +234,10 @@ final class ExerciseCatalog {
         return time > 0 && now >= time && now - time < interval;
     }
 
-    boolean hasInternet() {
+    boolean hasConnection() {
         Network network = connectivity.getActiveNetwork();
         NetworkCapabilities caps = network == null ? null : connectivity.getNetworkCapabilities(network);
-        return caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+        return caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
     }
 
     private void changeStatus(Status value) {
@@ -314,7 +314,7 @@ final class ExerciseCatalog {
                 bytes = read(input, maxBytes);
             }
         } else {
-            if (!hasInternet()) throw new IOException("Offline");
+            if (!hasConnection()) throw new IOException("Offline");
             HttpURLConnection request = open("media/" + target.getName(), accept);
             try (InputStream input = request.getInputStream()) {
                 bytes = read(input, maxBytes);
