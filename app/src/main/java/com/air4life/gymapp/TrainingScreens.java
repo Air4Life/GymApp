@@ -44,6 +44,7 @@ final class TrainingScreens {
     private final Ui ui;
     private final LocalStore store;
     private final ExerciseCatalog catalog;
+    private final CardioScreens cardio;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private LocalDate week = LocalStore.monday(LocalDate.now());
     private int day = LocalDate.now().getDayOfWeek().getValue() - 1;
@@ -56,6 +57,7 @@ final class TrainingScreens {
         ui = app.ui;
         store = app.store;
         catalog = app.catalog;
+        cardio = new CardioScreens(app);
     }
 
     void today() {
@@ -86,6 +88,21 @@ final class TrainingScreens {
             });
         }
         ui.block(screen, card, 20);
+        if (active == null) {
+            showCycleToday(screen);
+            LocalDate missed = lastMissed(today);
+            if (missed != null) {
+                JSONObject missedPlan = store.plan(missed);
+                LinearLayout missedCard = ui.card();
+                missedCard.addView(ui.heading("Пропущенная тренировка"));
+                ui.block(missedCard, ui.note(missedPlan.optString("name") + " · " + MainActivity.date(missed)), 4);
+                if (plan == null) app.action(missedCard, "Перенести на сегодня", Ui.Style.OUTLINE, 6,
+                        () -> movePlan(missed, today, this::today));
+                else app.action(missedCard, "Перенести тренировку", Ui.Style.OUTLINE, 6,
+                        () -> app.datePicker(today.plusDays(1), false, picked -> movePlan(missed, picked, this::today)));
+                ui.block(screen, missedCard, 7);
+            }
+        }
         app.action(screen, store.draft(false) == null ? "Записать прошедшую" : "Продолжить запись прошедшей",
                 Ui.Style.OUTLINE, 12, () -> start(false, null));
         ui.block(screen, ui.heading("Упражнения"), 22);
@@ -174,12 +191,91 @@ final class TrainingScreens {
                 ui.block(card, ui.item(catalog.name(entry.optString("id")), targets(entry), "›",
                         () -> exerciseDetail(catalog.get(entry.optString("id")), null, this::plan)), 5);
             }
+            for (JSONObject entry : rows(array(planned, "cardio"))) {
+                CardioEntry value = CardioEntry.of(entry);
+                ui.block(card, ui.item(value.type().label, value.details(), "", null), 5);
+            }
             app.action(card, "Редактировать тренировку", Ui.Style.OUTLINE, 11,
                     () -> planEditor(selected, planned, true));
+            app.action(card, "Перенести тренировку", Ui.Style.QUIET, 4,
+                    () -> app.datePicker(selected.plusDays(1), false, destination -> movePlan(selected, destination, () -> {
+                        week = LocalStore.monday(destination);
+                        day = destination.getDayOfWeek().getValue() - 1;
+                        plan();
+                    })));
             ui.block(screen, card, 17);
         }
         app.action(screen, "Создать с ChatGPT", Ui.Style.CARD, 12,
                 () -> app.coach.form(week, this::plan));
+        app.action(screen, "Цикл тренировок", Ui.Style.CARD, 7, this::cycleScreen);
+    }
+
+    private LocalDate lastMissed(LocalDate today) {
+        List<JSONObject> workouts = store.workouts();
+        for (int offset = 1; offset <= 14; offset++) {
+            LocalDate date = today.minusDays(offset);
+            JSONObject plan = store.plan(date);
+            if (plan == null) continue;
+            String iso = date.toString();
+            boolean done = workouts.stream().anyMatch(log -> iso.equals(log.optString("plannedDate"))
+                    || (iso.equals(log.optString("date")) && plan.optString("name").equals(log.optString("name"))));
+            if (!done) return date;
+        }
+        return null;
+    }
+
+    private void movePlan(LocalDate source, LocalDate destination, Runnable saved) {
+        try {
+            switch (store.movePlan(source, destination)) {
+                case MOVED -> { saved.run(); app.message("Тренировка перенесена"); }
+                case OCCUPIED -> app.alert("На этот день уже есть план", "Выбери другой день.");
+                case MISSING -> app.alert("Тренировка не найдена", "Открой план и выбери тренировку заново.");
+            }
+        } catch (IOException error) {
+            app.alert("Не удалось перенести тренировку", "Проверь свободное место и попробуй ещё раз.");
+        }
+    }
+
+    private void cycleScreen() {
+        LinearLayout screen = app.screen("", "Цикл тренировок", this::plan, false);
+        JSONObject cycle = store.trainingCycle();
+        if (cycle == null) ui.block(screen, ui.note("Возьми тренировки выбранной недели в порядке дат."), 7);
+        else {
+            JSONArray entries = array(cycle, "plans");
+            int next = entries.length() == 0 ? 0 : Math.floorMod(cycle.optInt("next"), entries.length());
+            for (int i = 0; i < entries.length(); i++) {
+                JSONObject item = entries.optJSONObject(i);
+                ui.block(screen, ui.item(cycleName(i, item), summary(item), i == next ? "Следующая" : "", null), 6);
+            }
+            app.action(screen, "Удалить цикл", Ui.Style.QUIET, 5, () ->
+                    app.confirm("Удалить цикл тренировок?", "Календарь и выполненные тренировки останутся в дневнике.",
+                            "Удалить", () -> { if (app.save(store::clearCycle)) cycleScreen(); }));
+        }
+        List<JSONObject> plans = store.plannedWeek(week);
+        if (!plans.isEmpty()) app.action(screen, "Собрать из выбранной недели", Ui.Style.PRIMARY, 10, () -> {
+            Runnable create = () -> { if (app.save(() -> store.saveCycle(plans))) cycleScreen(); };
+            if (cycle == null) create.run();
+            else app.confirm("Заменить цикл?", weekLabel(week), "Заменить", create);
+        });
+        else ui.block(screen, ui.note("Добавь тренировки в выбранную неделю, чтобы собрать цикл."), 7);
+    }
+
+    private void showCycleToday(LinearLayout screen) {
+        JSONObject cycle = store.trainingCycle();
+        if (cycle == null) return;
+        JSONArray items = array(cycle, "plans");
+        if (items.length() == 0) return;
+        int next = Math.floorMod(cycle.optInt("next"), items.length());
+        JSONObject session = items.optJSONObject(next);
+        LinearLayout card = ui.card();
+        card.addView(ui.heading("Цикл тренировок"));
+        ui.block(card, ui.note(cycleName(next, session)), 4);
+        app.action(card, "Начать по циклу", Ui.Style.OUTLINE, 7, () -> start(true, session, cycle));
+        ui.block(screen, card, 7);
+    }
+
+    private static String cycleName(int position, JSONObject plan) {
+        return (char) ('A' + position) + " · " + plan.optString("name");
     }
 
     private void copyWeek(LocalDate source, LocalDate destination, boolean multiple, int count) {
@@ -256,13 +352,14 @@ final class TrainingScreens {
                     set(plan, "exercises", items);
                     planEditor(date, plan, exists);
                 }, () -> planEditor(date, plan, exists)));
+        cardio.block(screen, plan, false, () -> {}, () -> planEditor(date, plan, exists));
         if (exists) app.action(screen, "Удалить тренировку из плана", Ui.Style.QUIET, 8,
                 () -> app.confirm("Удалить тренировку из плана?", MainActivity.dateYear(date),
                         "Удалить", () -> { if (app.save(() -> store.deletePlan(date))) plan(); }));
         app.footer("Сохранить план", () -> {
             String title = MainActivity.value(name);
-            if (title.isEmpty() || items.length() == 0) {
-                app.message("Укажи название и добавь хотя бы одно упражнение.");
+            if (title.isEmpty() || (items.length() == 0 && array(plan, "cardio").length() == 0)) {
+                app.message("Укажи название и добавь упражнение или кардио.");
                 return;
             }
             set(plan, "name", title);
@@ -275,11 +372,15 @@ final class TrainingScreens {
         LinearLayout body = ui.column();
         body.setPadding(ui.dp(20), ui.dp(8), ui.dp(20), 0);
         EditText sets = labeled(body, "Подходы", item.optString("sets", "3"), NUMBER, 2);
-        EditText reps = labeled(body, "Повторы", item.optString("reps", "8"), NUMBER, 3);
+        EditText reps = labeled(body, "Повторы от", item.optString("reps", "8"), NUMBER, 3);
+        EditText upper = labeled(body, "Повторы до (для прогрессии)", item.optString("upperReps"), NUMBER, 3);
+        EditText step = labeled(body, "Шаг прибавки, кг", item.optString("stepKg"), DECIMAL, 8);
         EditText weight = labeled(body, "Вес, кг (если задан)", item.optString("weight"), DECIMAL, 8);
         EditText rest = labeled(body, "Отдых, сек", item.optString("rest", "90"), NUMBER, 3);
+        android.widget.ScrollView scroll = new android.widget.ScrollView(app);
+        scroll.addView(body);
         android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(app)
-                .setTitle(catalog.name(item.optString("id"))).setView(body)
+                .setTitle(catalog.name(item.optString("id"))).setView(scroll)
                 .setNegativeButton("Отмена", null).setPositiveButton("Готово", null).create();
         dialog.setOnShowListener(ignored -> dialog.getButton(-1).setOnClickListener(view -> {
             Integer s = MainActivity.integer(MainActivity.value(sets));
@@ -292,8 +393,18 @@ final class TrainingScreens {
                 app.message("Подходы 1–30, повторы 1–300, вес 0–1000 кг, отдых 0–600 сек.");
                 return;
             }
+            String upperText = MainActivity.value(upper);
+            String stepText = MainActivity.value(step);
+            Integer max = MainActivity.integer(upperText);
+            Double increment = MainActivity.number(stepText);
+            if (!upperText.isEmpty() || !stepText.isEmpty()) {
+                if (max == null || max < r || max > 300) { upper.setError("Не меньше нижней границы и до 300"); return; }
+                if (increment == null || increment <= 0 || increment > 100) { step.setError("Укажи шаг больше 0 и до 100 кг"); return; }
+            }
             set(item, "sets", s);
             set(item, "reps", r);
+            set(item, "upperReps", max);
+            set(item, "stepKg", increment);
             set(item, "rest", seconds);
             set(item, "weight", w);
             dialog.dismiss();
@@ -559,15 +670,21 @@ final class TrainingScreens {
         player.start();
     }
 
-    private void start(boolean live, JSONObject plan) {
+    private void start(boolean live, JSONObject plan) { start(live, plan, null); }
+
+    private void start(boolean live, JSONObject plan, JSONObject cycle) {
         flush();
         JSONObject draft = store.draft(live);
         if (draft == null) {
             draft = json("id", LocalStore.newId(), "name", "Тренировка", "date", LocalDate.now().toString(),
                     "startedAt", System.currentTimeMillis(), "exercises", new JSONArray(), "index", 0);
+            if (cycle != null) {
+                set(draft, "cycleId", cycle.optString("id"));
+                set(draft, "cyclePosition", cycle.optInt("next"));
+            } else if (live && plan != null) set(draft, "plannedDate", LocalDate.now().toString());
         }
         session = new Session(live, false, draft, () -> app.selectTab(0));
-        if (plan != null && array(draft, "exercises").length() == 0) useTemplate(session, plan);
+        if (plan != null && array(draft, "exercises").length() == 0 && array(draft, "cardio").length() == 0) useTemplate(session, plan);
         if (!persist(session)) return;
         sessionScreen();
     }
@@ -586,11 +703,12 @@ final class TrainingScreens {
                 sets.put(json("weight", value.optString("weight"), "reps", value.optString("reps"), "done", false));
             }
             if (sets.length() > 0) exercises.put(json("id", previous.optString("id"), "sets", sets,
-                    "rest", previous.optInt("rest", 90)));
+                    "rest", previous.optInt("rest", 90), "upperReps", previous.opt("upperReps"),
+                    "targetSets", previous.opt("targetSets"), "stepKg", previous.opt("stepKg")));
         }
         JSONObject draft = json("id", LocalStore.newId(), "name", workout.optString("name", "Тренировка"),
                 "date", LocalDate.now().toString(), "startedAt", System.currentTimeMillis(),
-                "exercises", exercises, "index", 0);
+                "exercises", exercises, "cardio", copyCardio(workout), "index", 0);
         session = new Session(true, false, draft, () -> app.selectTab(0));
         if (persist(session)) sessionScreen();
     }
@@ -647,8 +765,15 @@ final class TrainingScreens {
             exercises.put(movement(current, row.optString("id"), row));
         }
         set(current.data, "exercises", exercises);
+        set(current.data, "cardio", copyCardio(template));
         set(current.data, "index", 0);
         queue(current);
+    }
+
+    private static JSONArray copyCardio(JSONObject template) {
+        JSONArray cardio = new JSONArray();
+        for (JSONObject item : rows(array(template, "cardio"))) cardio.put(CardioEntry.of(item).withDone(false).json());
+        return cardio;
     }
 
     private JSONObject movement(Session current, String id, JSONObject plan) {
@@ -665,7 +790,9 @@ final class TrainingScreens {
         }
 
         for (int set = 0; set < count; set++) sets.put(json("weight", weight, "reps", reps, "done", false));
-        return json("id", id, "sets", sets, "rest", plan == null ? 90 : plan.optInt("rest", 90));
+        return json("id", id, "sets", sets, "rest", plan == null ? 90 : plan.optInt("rest", 90),
+                "targetSets", count, "upperReps", plan == null ? null : plan.opt("upperReps"),
+                "stepKg", plan == null ? null : plan.opt("stepKg"));
     }
 
     private void sessionScreen() {
@@ -706,6 +833,7 @@ final class TrainingScreens {
             if (row.has("replacedFrom")) ui.block(screen,
                     ui.note("Вместо " + catalog.name(row.optString("replacedFrom"))), 4);
             showMachine(screen, row.optString("id"));
+            showProgression(screen, current, row);
             movementCard(screen, current, row, index, true);
             app.action(screen, "Заменить упражнение", Ui.Style.OUTLINE, 8, () -> replaceExercise(current, index));
             timer(screen, current);
@@ -728,6 +856,7 @@ final class TrainingScreens {
                     queue(current);
                     sessionScreen();
                 }, this::sessionScreen));
+        cardio.block(screen, current.data, current.live, () -> queue(current), this::sessionScreen);
         EditText comment = ui.edit(current.data.optString("comment"), "Комментарий к тренировке", NOTES, 1500);
         ui.block(screen, comment, 10);
         ui.watch(comment, value -> {
@@ -735,7 +864,7 @@ final class TrainingScreens {
             queue(current);
         });
         if (!current.live) {
-            EditText duration = labeled(screen, "Длительность, мин (необязательно)", current.data.optString("minutes"),
+            EditText duration = labeled(screen, "Длительность всей тренировки, мин", current.data.optString("minutes"),
                     NUMBER, 3);
             ui.watch(duration, value -> {
                 set(current.data, "minutes", value);
@@ -750,6 +879,29 @@ final class TrainingScreens {
             app.footer(current.live ? "Завершить тренировку" : "Сохранить тренировку",
                     () -> finish(current, false));
         }
+    }
+
+    private void showProgression(LinearLayout screen, Session session, JSONObject movement) {
+        if (movement.optInt("upperReps") < 1) return;
+        Progression.Suggestion suggestion = Progression.suggest(movement, store.workouts(),
+                session.date(), session.data.optString("id"));
+        if (suggestion == null) return;
+        List<JSONObject> pendingSets = rows(array(movement, "sets")).stream()
+                .filter(set -> !set.optBoolean("done") && set.optDouble("weight", 0) < suggestion.next())
+                .collect(java.util.stream.Collectors.toList());
+        if (pendingSets.isEmpty()) return;
+        LinearLayout card = ui.card();
+        card.addView(ui.heading("Подсказка по весу"));
+        ui.block(card, ui.note("В прошлый раз все подходы с " + MainActivity.decimal(suggestion.previous())
+                + " кг достигли " + suggestion.reps() + " повторов."), 3);
+        String proposed = java.math.BigDecimal.valueOf(suggestion.next()).stripTrailingZeros()
+                .toPlainString().replace('.', ',');
+        app.action(card, "Применить " + proposed + " кг", Ui.Style.OUTLINE, 6, () -> {
+            for (JSONObject set : pendingSets) set(set, "weight", proposed);
+            queue(session);
+            sessionScreen();
+        });
+        ui.block(screen, card, 8);
     }
 
     private void movementCard(LinearLayout parent, Session current, JSONObject exercise, int index, boolean live) {
@@ -794,9 +946,7 @@ final class TrainingScreens {
                     }
                     set(setData, "done", checked);
                     if (checked) {
-                        set(current.data, "restEnds", System.currentTimeMillis()
-                                + exercise.optInt("rest", 90) * 1000L);
-                        current.data.remove("restPaused");
+                        RestTimer.arm(app, current.data.optString("id"), exercise.optInt("rest", 90));
                     }
                     queue(current);
                 });
@@ -860,40 +1010,52 @@ final class TrainingScreens {
     }
 
     private void timer(LinearLayout parent, Session current) {
+        String workout = current.data.optString("id");
+        if (current.data.has("restEnds") || current.data.has("restPaused")) {
+            RestTimer.migrate(app, workout, current.data.optLong("restEnds"), current.data.optLong("restPaused"));
+            current.data.remove("restEnds");
+            current.data.remove("restPaused");
+            queue(current);
+        }
         LinearLayout card = ui.card();
-        LinearLayout line = ui.row();
-        LinearLayout time = ui.column();
-        time.addView(ui.note("Отдых"));
-        TextView clock = ui.text("", 31, Ui.LIME, true);
-        time.addView(clock);
-        ui.weight(line, time, 1, 0);
-        TextView control = ui.button("Пауза", Ui.Style.CARD, () -> {
-            if (current.data.has("restPaused")) {
-                set(current.data, "restEnds", System.currentTimeMillis() + current.data.optLong("restPaused"));
-                current.data.remove("restPaused");
-            } else if (current.data.optLong("restEnds") > System.currentTimeMillis()) {
-                set(current.data, "restPaused", current.data.optLong("restEnds") - System.currentTimeMillis());
-                current.data.remove("restEnds");
-            } else {
+        card.addView(ui.note("Отдых"));
+        TextView clock = ui.title("00:00");
+        clock.setTextColor(Ui.LIME);
+        ui.block(card, clock, 3);
+        LinearLayout actions = ui.row();
+        TextView control = ui.button("Старт", Ui.Style.CARD, () -> {
+            if (RestTimer.toggle(app, workout)) RestTimer.sync(app);
+            else {
                 int index = current.data.optInt("index");
                 JSONObject move = array(current.data, "exercises").optJSONObject(index);
-                set(current.data, "restEnds", System.currentTimeMillis() + move.optInt("rest", 90) * 1000L);
+                RestTimer.arm(app, workout, move.optInt("rest", 90));
             }
-            queue(current);
         });
-        line.addView(control);
-        card.addView(line);
-        ui.block(parent, card, 10);
+        ui.weight(actions, control, 2, 0);
+        ui.weight(actions, ui.button("+15 сек", Ui.Style.OUTLINE, () -> {
+            RestTimer.add15(app, workout);
+            RestTimer.sync(app);
+        }), 1, 6);
+        ui.block(card, actions, 6);
+        if (!RestTimer.notifications(app)) app.action(card, "Включить уведомления таймера", Ui.Style.QUIET, 4, () -> {
+            if (android.os.Build.VERSION.SDK_INT >= 33 && app.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                    != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                app.requestPermissions(new String[] {android.Manifest.permission.POST_NOTIFICATIONS}, RestTimer.PERMISSION);
+            } else {
+                app.startActivity(new android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, app.getPackageName()));
+            }
+        });
+        ui.block(parent, card, 8);
         Runnable tick = new Runnable() {
             @Override public void run() {
                 if (!card.isAttachedToWindow()) return;
-                boolean paused = current.data.has("restPaused");
-                long millis = paused ? current.data.optLong("restPaused")
-                        : Math.max(0, current.data.optLong("restEnds") - System.currentTimeMillis());
-                long seconds = (millis + 999) / 1000;
-                String text = String.format(Locale.ROOT, "%02d:%02d", seconds / 60, seconds % 60);
-                if (!text.contentEquals(clock.getText())) clock.setText(text);
-                String label = paused ? "Продолжить" : seconds > 0 ? "Пауза" : "Старт";
+                if (!RestTimer.notifications(app)) RestTimer.finishIfDue(app, workout);
+                RestTimer.State state = RestTimer.state(app, workout);
+                long seconds = (state.remaining() + 999) / 1000;
+                String value = String.format(java.util.Locale.ROOT, "%02d:%02d", seconds / 60, seconds % 60);
+                if (!value.contentEquals(clock.getText())) clock.setText(value);
+                String label = state.pausedNow() ? "Продолжить" : seconds > 0 ? "Пауза" : "Старт";
                 if (!label.contentEquals(control.getText())) control.setText(label);
                 handler.postDelayed(this, 250);
             }
@@ -959,6 +1121,7 @@ final class TrainingScreens {
             handler.removeCallbacks(savePending);
             pending = null;
             if (app.save(() -> store.saveDraft(current.live, null))) {
+                if (current.live) RestTimer.cancel(app);
                 app.keepScreenOn(false);
                 current.back.run();
             }
@@ -990,12 +1153,20 @@ final class TrainingScreens {
                 performed.put(saved);
             }
         }
-        if (performed.length() == 0) {
-            app.message(current.live ? "Отметь хотя бы один выполненный подход." : "Запиши хотя бы один подход.");
+        JSONArray cardioPerformed = new JSONArray();
+        double cardioMinutes = 0;
+        for (JSONObject item : rows(array(current.data, "cardio"))) {
+            CardioEntry entry = CardioEntry.of(item);
+            if (current.live && !entry.done()) { unchecked++; continue; }
+            cardioPerformed.put(entry.withDone(true).json());
+            cardioMinutes += entry.minutes();
+        }
+        if (performed.length() == 0 && cardioPerformed.length() == 0) {
+            app.message(current.live ? "Отметь выполненный подход или кардио." : "Запиши хотя бы один подход или кардио.");
             return;
         }
         if (unchecked > 0 && !confirmed) {
-            app.confirm("Завершить тренировку?", "В историю попадут отмеченные подходы. Пропущено: " + unchecked + ".",
+            app.confirm("Завершить тренировку?", "В историю попадут отмеченные подходы и кардио. Пропущено: " + unchecked + ".",
                     "Завершить", () -> finish(current, true));
             return;
         }
@@ -1015,10 +1186,14 @@ final class TrainingScreens {
                     - current.data.optLong("startedAt", System.currentTimeMillis())) / 60_000))
                 : manual == null ? 0 : manual;
         String id = current.data.optString("id");
+        if (performed.length() == 0) minutes = (int) Math.ceil(cardioMinutes);
         JSONObject workout = json("id", id, "date", current.date().toString(), "name", name,
                 "minutes", minutes, "savedAt", System.currentTimeMillis(),
-                "comment", current.data.optString("comment").trim(), "exercises", performed);
+                "comment", current.data.optString("comment").trim(), "exercises", performed, "cardio", cardioPerformed,
+                "plannedDate", current.data.opt("plannedDate"), "cycleId", current.data.opt("cycleId"),
+                "cyclePosition", current.data.opt("cyclePosition"));
         if (app.save(() -> store.finish(workout, current.live, current.editing))) {
+            if (current.live) RestTimer.cancel(app);
             handler.removeCallbacks(savePending);
             pending = null;
             app.hideKeyboard();
@@ -1061,12 +1236,13 @@ final class TrainingScreens {
     }
 
     private static String summary(JSONObject plan) {
-        return array(plan, "exercises").length() + " упр."
+        return (array(plan, "exercises").length() + array(plan, "cardio").length()) + " упр."
                 + (plan.optInt("minutes") > 0 ? " · " + plan.optInt("minutes") + " мин" : "");
     }
 
     private static String targets(JSONObject planned) {
         String label = planned.optInt("sets", 3) + " × " + planned.optInt("reps", 8);
+        if (planned.has("upperReps")) label += "–" + planned.optInt("upperReps");
         return planned.has("weight") ? label + " · " + MainActivity.decimal(planned.optDouble("weight")) + " кг" : label;
     }
 

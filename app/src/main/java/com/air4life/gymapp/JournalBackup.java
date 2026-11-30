@@ -179,6 +179,13 @@ final class JournalBackup {
                 LocalDate.parse(draft.getString("date"));
                 validateExercises(draft, true);
             }
+            if (journal.has("energyProfile")) LocalDate.parse(journal.getJSONObject("energyProfile").getString("birthDate"));
+            if (journal.has("trainingCycle")) {
+                JSONObject cycle = journal.getJSONObject("trainingCycle");
+                JSONArray plans = cycle.getJSONArray("plans");
+                if (plans.length() == 0 || cycle.getInt("next") < 0) throw new JSONException("Invalid cycle");
+                for (int i = 0; i < plans.length(); i++) validateExercises(plans.getJSONObject(i), false);
+            }
             String archived = journal.optString("archivedCatalog");
             if (!archived.isEmpty()) ExerciseCatalog.parseFeed(archived.getBytes(StandardCharsets.UTF_8), java.util.Set.of());
         } catch (JSONException | RuntimeException error) {
@@ -199,6 +206,13 @@ final class JournalBackup {
     }
 
     private static void validateExercises(JSONObject row, boolean performed) throws JSONException {
+        if (row.has("cardio")) {
+            JSONArray cardio = row.getJSONArray("cardio");
+            for (int i = 0; i < cardio.length(); i++) {
+                CardioEntry entry = CardioEntry.of(cardio.getJSONObject(i));
+                if (!Double.isFinite(entry.minutes()) || entry.minutes() <= 0) throw new JSONException("Invalid cardio");
+            }
+        }
         JSONArray entries = row.getJSONArray("exercises");
         for (int i = 0; i < entries.length(); i++) {
             JSONObject exercise = entries.getJSONObject(i);

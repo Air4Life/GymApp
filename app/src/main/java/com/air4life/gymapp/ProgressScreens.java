@@ -215,8 +215,12 @@ final class ProgressScreens {
         LinearLayout totals = ui.row();
         ui.weight(totals, stat(workout.optInt("minutes") == 0 ? "—" : workout.optString("minutes"), "мин"), 1, 0);
         ui.weight(totals, stat(String.valueOf(setCount(workout)), "подходов"), 1, 6);
-        ui.weight(totals, stat(String.valueOf(array(workout, "exercises").length()), "упражнений"), 1, 6);
+        ui.weight(totals, stat(String.valueOf(array(workout, "exercises").length() + array(workout, "cardio").length()), "упражнений"), 1, 6);
         ui.block(screen, totals, 17);
+        EnergyModel.Workout energy = workoutEnergy(workout);
+        String summary = energy.calories() == null ? "Добавь вес и длительность для оценки"
+                : "≈ " + EnergyScreens.kcal(energy.calories()) + (energy.partial() ? " · неполная оценка" : "");
+        ui.block(screen, ui.item("Активные калории", summary, "", null), 7);
         Runnable refresh = () -> workout(id, back);
         app.action(screen, "Анализ с ChatGPT", Ui.Style.OUTLINE, 13,
                 () -> app.coach.analysis("workout:" + id, "Анализ тренировки", date(workout), workout, refresh));
@@ -234,6 +238,10 @@ final class ProgressScreens {
             if (!comment.isEmpty()) ui.block(card, ui.note(comment), 3);
             ui.block(screen, card, 8);
         }
+        for (JSONObject row : rows(array(workout, "cardio"))) {
+            CardioEntry cardio = CardioEntry.of(row);
+            ui.block(screen, ui.item(cardio.type().label, cardio.details(), "", null), 6);
+        }
         if (!workout.optString("comment").isEmpty()) {
             ui.block(screen, ui.heading("Комментарий"), 16);
             ui.block(screen, ui.note(workout.optString("comment")), 4);
@@ -244,6 +252,11 @@ final class ProgressScreens {
                 app.confirm("Удалить тренировку?", workout.optString("name"), "Удалить", () -> {
                     if (app.save(() -> store.deleteWorkout(id))) back.run();
                 }));
+    }
+
+    private EnergyModel.Workout workoutEnergy(JSONObject workout) {
+        EnergyModel.Body body = EnergyModel.body(store.measurements(), store.energyProfile(), date(workout));
+        return EnergyModel.workout(workout, body.weight());
     }
 
     private LinearLayout stat(String number, String label) {
@@ -278,6 +291,16 @@ final class ProgressScreens {
                     .append(describeSets(rows(array(move, "sets"))));
             if (move.has("rir")) text.append("; повторений в запасе: ").append(move.optInt("rir"));
             if (comments && !move.optString("comment").isEmpty()) text.append("; заметка: ").append(move.optString("comment"));
+            text.append('\n');
+        }
+        for (JSONObject row : rows(array(workout, "cardio"))) {
+            CardioEntry cardio = CardioEntry.of(row);
+            text.append(cardio.type().label).append(" · ").append(cardio.details()).append('\n');
+        }
+        EnergyModel.Workout energy = workoutEnergy(workout);
+        if (energy.calories() != null) {
+            text.append("Активные калории по оценке ").append(EnergyScreens.kcal(energy.calories()));
+            if (energy.partial()) text.append(" · неполная оценка");
             text.append('\n');
         }
         if (comments && !workout.optString("comment").isEmpty()) text.append("Заметка: ").append(workout.optString("comment"));

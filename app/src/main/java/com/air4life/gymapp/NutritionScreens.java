@@ -90,6 +90,7 @@ final class NutritionScreens {
                     ui.note(app.getString(R.string.partial_macros, total.incompleteMacros())), 3);
         }
         ui.block(screen, summary, 13);
+        app.action(screen, "Энергобаланс", Ui.Style.OUTLINE, 7, () -> app.energy.show(day, this::show));
 
         if (kind == FOOD) {
             app.action(screen, "Найти продукт онлайн", Ui.Style.PRIMARY, 12, () -> search(new Search(false), false));

@@ -40,6 +40,7 @@ public final class MainActivity extends Activity {
     NutritionScreens nutrition;
     BackupScreens backup;
     GymScreens gym;
+    EnergyScreens energy;
     LinearLayout content;
     private LinearLayout root;
     private ScrollView scroll;
@@ -68,6 +69,7 @@ public final class MainActivity extends Activity {
         coach = new CoachScreens(this);
         backup = new BackupScreens(this);
         gym = new GymScreens(this);
+        energy = new EnergyScreens(this);
         selectTab(saved == null ? 0 : saved.getInt("tab", 0));
     }
 
@@ -104,6 +106,12 @@ public final class MainActivity extends Activity {
         } else if (nutrition != null && requestCode == NutritionScreens.BARCODE) {
             nutrition.scanResult(resultCode, data);
         }
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grants) {
+        super.onRequestPermissionsResult(requestCode, permissions, grants);
+        if (requestCode == RestTimer.PERMISSION && grants.length > 0
+                && grants[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) RestTimer.sync(this);
     }
 
     void selectTab(int index) {

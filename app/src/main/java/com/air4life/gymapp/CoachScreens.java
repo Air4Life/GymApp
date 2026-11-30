@@ -270,22 +270,23 @@ final class CoachScreens {
     }
 
     void analysis(String key, String title, LocalDate end, JSONObject focused, Runnable back) {
-        preview(key, title, end, focused, back, 30, false);
+        preview(key, title, end, focused, back, 30, false, new String[] {""});
     }
 
     private void preview(String key, String title, LocalDate end, JSONObject focused, Runnable back,
-                         int period, boolean comments) {
+                         int period, boolean comments, String[] question) {
         LinearLayout screen = app.screen("", title, back, false);
         LocalDate start = end.minusDays(period - 1);
         String range = MainActivity.dateYear(start) + " — " + MainActivity.dateYear(end);
         app.action(screen, period + " дней  ▾", Ui.Style.CARD, 13, () ->
                 app.choices("Период", new String[] {"7 дней", "14 дней", "30 дней", "90 дней"}, index ->
-                        preview(key, title, end, focused, back, PERIODS[index], comments)));
+                        preview(key, title, end, focused, back, PERIODS[index], comments, question)));
         ui.block(screen, ui.note(range), 5);
         if (focused != null) app.action(screen, comments ? "Комментарии включены ✓" : "Включить комментарии",
                 comments ? Ui.Style.CARD : Ui.Style.OUTLINE, 8,
-                () -> preview(key, title, end, focused, back, period, !comments));
+                () -> preview(key, title, end, focused, back, period, !comments, question));
 
+        questionField(screen, question[0], value -> question[0] = value);
         List<JSONObject> records = focused == null ? store.measurements() : store.workouts();
         Collections.reverse(records);
         List<String> data = new ArrayList<>();
@@ -304,7 +305,7 @@ final class CoachScreens {
         if (data.isEmpty()) ui.block(card, ui.note("За этот период нет записей."), 7);
         ui.block(screen, card, 13);
         if (!data.isEmpty()) app.footer("Отправить на анализ", () ->
-                submitAnalysis(key, range, data, focused == null ? BODY_PROMPT : WORKOUT_PROMPT, back));
+                submitAnalysis(key, range, data, focused == null ? BODY_PROMPT : WORKOUT_PROMPT, question[0], back));
     }
 
     private static final class CombinedOptions {
@@ -314,6 +315,7 @@ final class CoachScreens {
         boolean food = true;
         boolean supplements = true;
         boolean notes;
+        String question = "";
     }
 
     private record DatedEntry(LocalDate date, String text) {
@@ -351,6 +353,7 @@ final class CoachScreens {
         check(choices, "Включить комментарии и заметки", options.notes,
                 selected -> { options.notes = selected; redraw.run(); });
         ui.block(screen, choices, 11);
+        questionField(screen, options.question, value -> options.question = value);
 
         LinearLayout preview = ui.card();
         preview.addView(ui.heading("Будет отправлено в OpenAI"));
@@ -380,7 +383,7 @@ final class CoachScreens {
         JSONObject last = store.analysis("combined");
         if (last != null) showCombinedReport(screen, last);
         if (sources.length() > 0) app.footer("Отправить на анализ", () ->
-                submitCombined(range, sectionsText, sources, redraw));
+                submitCombined(range, sectionsText, sources, options.question, redraw));
     }
 
     private void showCombinedReport(LinearLayout screen, JSONObject report) {
@@ -414,8 +417,8 @@ final class CoachScreens {
         app.alert(AnalysisReport.displayDate(day), String.join("\n\n", rows));
     }
 
-    private void submitCombined(String range, List<String> data, JSONObject sources, Runnable completed) {
-        String input = analysisInput(range, data);
+    private void submitCombined(String range, List<String> data, JSONObject sources, String question, Runnable completed) {
+        String input = analysisInput(range, data, question);
         if (input == null) return;
         JSONObject finding = object(json("text", json("type", "string"), "dates",
                 json("type", "array", "items", json("type", "string"))), "text", "dates");
@@ -492,8 +495,21 @@ final class CoachScreens {
         return new AnalysisSection(title, records);
     }
 
-    private String analysisInput(String range, List<String> data) {
-        String input = "Период: " + range + "\n\n" + String.join("\n\n", data);
+    private void questionField(LinearLayout screen, String initial, Consumer<String> changed) {
+        ui.block(screen, ui.note("Вопрос к ChatGPT (по желанию)"), 12);
+        EditText question = ui.edit(initial, "Вопрос к анализу", MainActivity.NOTES, 2500);
+        ui.watch(question, changed);
+        ui.block(screen, question, 3);
+    }
+
+    static String buildAnalysisInput(String range, List<String> data, String question) {
+        String base = "Период: " + range + "\n\nЗаписи дневника\n" + String.join("\n\n", data);
+        String custom = question.trim();
+        return custom.isEmpty() ? base : base + "\n\nВопрос пользователя к анализу\n" + custom;
+    }
+
+    private String analysisInput(String range, List<String> data, String question) {
+        String input = buildAnalysisInput(range, data, question);
         if (input.length() > 54_000) {
             app.alert("Слишком много записей", "Выбери более короткий период для анализа.");
             return null;
@@ -501,8 +517,8 @@ final class CoachScreens {
         return input;
     }
 
-    private void submitAnalysis(String key, String range, List<String> data, String prompt, Runnable completed) {
-        String input = analysisInput(range, data);
+    private void submitAnalysis(String key, String range, List<String> data, String prompt, String question, Runnable completed) {
+        String input = analysisInput(range, data, question);
         if (input == null) return;
         withAccount(() -> run("Анализируем записи…", () -> chat.respond(modelForRequest().id(),
                 prompt, input, null), answer -> {

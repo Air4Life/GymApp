@@ -125,6 +125,47 @@ final class LocalStore {
         update(root -> section(root, "plans").remove(day.toString()));
     }
 
+    enum MoveResult { MOVED, OCCUPIED, MISSING }
+
+    MoveResult movePlan(LocalDate source, LocalDate destination) throws IOException {
+        JSONObject planned = plan(source);
+        if (planned == null) return MoveResult.MISSING;
+        if (plan(destination) != null) return MoveResult.OCCUPIED;
+        update(root -> {
+            JSONObject plans = section(root, "plans");
+            plans.remove(source.toString());
+            set(plans, destination.toString(), planned);
+            JSONObject active = root.optJSONObject("active");
+            if (active != null && source.toString().equals(active.optString("plannedDate"))) {
+                set(active, "plannedDate", destination.toString());
+            }
+        });
+        return MoveResult.MOVED;
+    }
+
+    List<JSONObject> plannedWeek(LocalDate start) {
+        List<JSONObject> plans = new ArrayList<>();
+        for (int i = 0; i < 7; i++) {
+            JSONObject planned = plan(start.plusDays(i));
+            if (planned != null) plans.add(planned);
+        }
+        return plans;
+    }
+
+    JSONObject trainingCycle() {
+        JSONObject cycle = state.optJSONObject("trainingCycle");
+        return cycle == null ? null : copy(cycle);
+    }
+
+    void saveCycle(List<JSONObject> plans) throws IOException {
+        update(root -> set(root, "trainingCycle",
+                json("id", newId(), "next", 0, "plans", new JSONArray(plans))));
+    }
+
+    void clearCycle() throws IOException {
+        update(root -> root.remove("trainingCycle"));
+    }
+
     List<JSONObject> templates() {
         JSONObject plans = section(state, "plans");
         List<JSONObject> result = new ArrayList<>();
@@ -195,6 +236,13 @@ final class LocalStore {
         update(root -> {
             set(section(root, "workouts"), workout.optString("id"), copy(workout));
             if (!editing) root.remove(live ? "active" : "retro");
+            if (!editing && live) {
+                JSONObject cycle = root.optJSONObject("trainingCycle");
+                if (cycle != null && cycle.optString("id").equals(workout.optString("cycleId"))
+                        && cycle.optInt("next") == workout.optInt("cyclePosition", -1)) {
+                    set(cycle, "next", cycle.optInt("next") + 1);
+                }
+            }
             section(root, "analysis").remove("workout:" + workout.optString("id"));
             section(root, "analysis").remove("combined");
         });
@@ -328,6 +376,15 @@ final class LocalStore {
             section(root, "measurements").remove(id);
             section(root, "analysis").remove("body");
         });
+    }
+
+    JSONObject energyProfile() {
+        JSONObject profile = state.optJSONObject("energyProfile");
+        return profile == null ? null : copy(profile);
+    }
+
+    void saveEnergyProfile(JSONObject profile) throws IOException {
+        update(root -> set(root, "energyProfile", copy(profile)));
     }
 
     void saveCombinedAnalysis(JSONObject value) throws IOException {

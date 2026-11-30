@@ -58,7 +58,7 @@ final class FoodSearchClient {
         request.setReadTimeout(15_000);
         request.setInstanceFollowRedirects(false);
         request.setRequestProperty("Accept", "application/json");
-        request.setRequestProperty("User-Agent", "GymApp/1.3.0 (Android; https://github.com/Air4Life/GymApp)");
+        request.setRequestProperty("User-Agent", "GymApp/1.4.0 (Android; https://github.com/Air4Life/GymApp)");
         try {
             int status = request.getResponseCode();
             if (status == 429) throw new SearchFailure("Сервис ограничил частоту поиска. Попробуй через минуту.");

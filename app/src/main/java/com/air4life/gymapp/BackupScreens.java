@@ -91,6 +91,7 @@ final class BackupScreens {
                         "Восстановить", () -> {
                             app.training.flush();
                             if (app.save(() -> app.store.restore(journal))) {
+                                RestTimer.cancel(app);
                                 app.catalog.reloadPrivateEntries();
                                 app.selectTab(0);
                                 app.message("Дневник восстановлен");
